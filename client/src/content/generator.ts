@@ -57,6 +57,23 @@ export function generateDailyMap(date: string): DailyMap {
   return { date, day: dayNumber(date), biome, slots, platforms, endT };
 }
 
+/**
+ * A run that doesn't count: a map seeded from a random day before launch, so it can't
+ * spoil any daily (past or future).
+ */
+export function generatePracticeMap(): DailyMap {
+  const launch = Date.parse(`${LAUNCH_DATE}T00:00:00Z`);
+  const daysBack = 1 + Math.floor(Math.random() * 3000);
+  const date = new Date(launch - daysBack * 86_400_000).toISOString().slice(0, 10);
+  return { ...generateDailyMap(date), day: 0 };
+}
+
+/** Time until the next daily, in ms (dailies roll over at local midnight). */
+export function msUntilNextDay(now = new Date()): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return next.getTime() - now.getTime();
+}
+
 function planSlots(rng: Rng, biome: Biome): SlotPlan[] {
   const chunks = CHUNKS.filter((c) => c.biomes.includes(biome));
   const used = new Set<string>();

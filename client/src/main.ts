@@ -1,27 +1,39 @@
 import "./style.css";
 import { FRAME_H, FRAME_W } from "./config";
-import { generateDailyMap, todayString } from "./content/generator";
+import { generateDailyMap, generatePracticeMap, msUntilNextDay, todayString } from "./content/generator";
 import { CONTAINER_SKINS, SKIN_COUNT } from "./content/skins";
+import { history, historyStats } from "./game/history";
 import { Session } from "./game/session";
 import type { DailyMap } from "./game/types";
 import { Keyboard } from "./input/keyboard";
 import { applyPaletteToCss, PALETTES } from "./render/palette";
 import { Scene } from "./render/scene";
 import { startGrain } from "./ui/grain";
-import { formatScore, Hud } from "./ui/hud";
+import { Hud } from "./ui/hud";
 import { OUTCOME_LABEL } from "./ui/ratings";
-import { bindRunGrid, runGridHtml } from "./ui/runGrid";
+import { bindRunGrid } from "./ui/runGrid";
+import { formatCountdown, howToHtml, menuHtml, resultsHtml, type ResultsView } from "./ui/screens";
 import { shareText } from "./ui/share";
 
-type Mode = "menu" | "playing" | "results";
+type Mode = "menu" | "howto" | "playing" | "results";
+type RunKind = "daily" | "practice";
 
 const frame = document.getElementById("frame")!;
 const overlay = document.getElementById("overlay")!;
 const status = document.getElementById("panel-status")!;
 
+const safeProbe = document.createElement("div");
+safeProbe.style.cssText =
+  "position:fixed;visibility:hidden;pointer-events:none;padding:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)";
+document.body.appendChild(safeProbe);
+
+/** Scale the fixed frame to fit the screen, clear of notches and home indicators. */
 function fitScale(): number {
-  const vw = window.visualViewport?.width ?? window.innerWidth;
-  const vh = window.visualViewport?.height ?? window.innerHeight;
+  // read the resolved env(safe-area-inset-*) values off a probe element's padding
+  const css = getComputedStyle(safeProbe);
+  const inset = (side: string) => parseFloat(css.getPropertyValue(`padding-${side}`)) || 0;
+  const vw = (window.visualViewport?.width ?? window.innerWidth) - inset("left") - inset("right");
+  const vh = (window.visualViewport?.height ?? window.innerHeight) - inset("top") - inset("bottom");
   return Math.min(vw / FRAME_W, vh / FRAME_H);
 }
 
@@ -38,7 +50,8 @@ async function loadFonts() {
 }
 
 async function main() {
-  const map: DailyMap = generateDailyMap(todayString());
+  const loadedOn = todayString();
+  const map: DailyMap = generateDailyMap(devDate() ?? loadedOn);
   if (import.meta.env.DEV) devOverrides(map);
   applyPaletteToCss(PALETTES[map.biome]);
 
@@ -57,85 +70,121 @@ async function main() {
   });
 
   let mode: Mode = "menu";
+  let kind: RunKind = "daily";
+  let runMap = map;
   let session = createSession();
+  let countdownTimer = 0;
+
+  /** The daily result so far: saved as soon as the run counts, updated after every word. */
+  function saveDaily(complete: boolean) {
+    if (kind !== "daily") return;
+    history.put({ ...session.results(), date: map.date, day: map.day, complete });
+  }
 
   function createSession() {
     let done = 0;
-    const s = new Session(map, {
+    const s = new Session(runMap, {
       wordStart: (slot) => {
         hud.showWord(slot);
         status.textContent = slot.tricky ? "tricky one — take your time!" : "type it!";
+        // the daily attempt is used up once the first word shows
+        if (slot.index === 0) saveDaily(false);
       },
       typed: (slot, run) => hud.updateTyped(slot, run),
       wordComplete: (slot, run) => {
         hud.wordComplete(slot, run);
         hud.setScore(s.score);
         hud.setStreak(s.combo);
-        hud.setProgress(++done, map.slots.length);
+        hud.setProgress(++done, runMap.slots.length);
         status.textContent = OUTCOME_LABEL[run.rating ?? "phew"].toLowerCase();
+        saveDaily(false);
       },
       wordMissed: (slot) => {
         hud.wordMissed(slot);
         hud.setStreak(0);
-        hud.setProgress(++done, map.slots.length);
+        hud.setProgress(++done, runMap.slots.length);
         status.textContent = "too slow!";
+        saveDaily(false);
       },
       action: (slot) => scene.onAction(slot),
       crash: (slot) => scene.onCrash(slot),
-      finish: () => showResults(),
+      finish: (r) => {
+        saveDaily(true);
+        showResults({ map: runMap, r, kind, complete: true, stats: dailyStats() });
+      },
     });
     return s;
   }
 
-  function start() {
+  const dailyStats = () => historyStats(history.all(), map.date);
+
+  function play(k: RunKind) {
+    // a tab left open past midnight: load the new day instead of replaying yesterday
+    if (k === "daily" && todayString() !== loadedOn) return location.reload();
+    if (k === "daily" && history.get(map.date)) return home();
+    kind = k;
+    runMap = k === "daily" ? map : generatePracticeMap();
     session = createSession();
-    scene.load(map);
-    hud.reset(map.slots.length);
-    status.textContent = "get ready…";
+    scene.load(runMap);
+    hud.reset(runMap.slots.length);
+    status.textContent = k === "practice" ? "practice — doesn't count" : "get ready…";
     overlay.className = "";
     overlay.replaceChildren();
     mode = "playing";
   }
 
-  function showMenu() {
-    mode = "menu";
+  /** Back to today's map with the runner jogging behind the overlay. */
+  function idle() {
+    kind = "daily";
+    runMap = map;
+    session = createSession();
     scene.load(map);
     hud.reset(map.slots.length);
-    overlay.innerHTML = `
-      <div class="logo">typo</div>
-      <div class="sub">daily #${map.day} · ${map.biome}</div>
-      <p class="how">Words appear as obstacles approach and time slows down.
-        Type each word before the slow-mo ends to pull off the move.
-        Every word is worth 1 point — clean and quick scores full marks.</p>
-      <button class="btn" id="start-btn">START</button>
-      <div class="hint">or press any letter</div>`;
+  }
+
+  /** Today's result if the daily is done, otherwise the start menu. */
+  function home() {
+    const rec = history.get(map.date);
+    if (!rec) return showMenu();
+    idle();
+    showResults({ map, r: rec, kind: "daily", complete: rec.complete, stats: dailyStats() });
+  }
+
+  function open(html: string, m: Mode) {
+    mode = m;
+    window.clearInterval(countdownTimer);
+    overlay.innerHTML = html;
     overlay.className = "open";
-    overlay.querySelector("#start-btn")!.addEventListener("click", start);
+    overlay.scrollTop = 0;
     status.textContent = "";
   }
 
-  function showResults() {
-    mode = "results";
-    const r = session.results();
-    const text = shareText(map, r);
-    overlay.innerHTML = `
-      <div class="sub">typo #${map.day} · run complete</div>
-      <div class="big-score">${formatScore(r.score)}<small>/${r.total}</small></div>
-      <div class="sub">${r.cleared}/${r.total} words cleared</div>
-      <div class="stats">
-        <div class="stat"><b>${Math.round(r.wpm)}</b><span>wpm</span></div>
-        <div class="stat"><b>${Math.round(r.accuracy * 100)}%</b><span>accuracy</span></div>
-        <div class="stat"><b><i>🔥</i>${r.bestCombo}</b><span>best streak</span></div>
-        <div class="stat"><b>${(r.reactionMs / 1000).toFixed(2)}s</b><span>avg reaction</span></div>
-      </div>
-      ${runGridHtml(map, r.outcomes)}
-      <div class="result-actions">
-        <button class="link" id="again-btn">practice run →</button>
-        <button class="btn" id="share-btn">SHARE</button>
-      </div>`;
-    overlay.className = "open";
-    status.textContent = "";
+  function showMenu() {
+    idle();
+    open(menuHtml(map, dailyStats()), "menu");
+    overlay.querySelector("#start-btn")!.addEventListener("click", () => play("daily"));
+    overlay.querySelector("#practice-btn")!.addEventListener("click", () => play("practice"));
+    overlay.querySelector("#help-btn")!.addEventListener("click", showHowTo);
+  }
 
+  function showHowTo() {
+    open(howToHtml(), "howto");
+    overlay.querySelector("#howto-ok")!.addEventListener("click", () => {
+      history.markHowTo();
+      home();
+    });
+  }
+
+  function showResults(view: ResultsView) {
+    open(resultsHtml(view), "results");
+    bindRunGrid(overlay.querySelector(".run-grid")!, view.map, view.r.outcomes);
+
+    if (view.kind === "practice") {
+      overlay.querySelector("#back-btn")!.addEventListener("click", home);
+      overlay.querySelector("#again-btn")!.addEventListener("click", () => play("practice"));
+      return;
+    }
+    const text = shareText(view.map, view.r);
     const shareBtn = overlay.querySelector<HTMLButtonElement>("#share-btn")!;
     shareBtn.addEventListener("click", async () => {
       try {
@@ -145,13 +194,26 @@ async function main() {
         shareBtn.textContent = "COPY FAILED";
       }
     });
-    overlay.querySelector("#again-btn")!.addEventListener("click", start);
-    bindRunGrid(overlay.querySelector(".run-grid")!, map, r.outcomes);
+    overlay.querySelector("#practice-btn")!.addEventListener("click", () => play("practice"));
+
+    const countdown = overlay.querySelector<HTMLElement>("#countdown")!;
+    const tick = () => {
+      const ms = msUntilNextDay();
+      countdown.textContent = formatCountdown(ms);
+      if (ms <= 1000 || todayString() !== loadedOn) {
+        window.clearInterval(countdownTimer);
+        const next = overlay.querySelector<HTMLElement>(".next")!;
+        next.innerHTML = `<button class="btn small" id="next-btn">TODAY'S TYPO IS READY →</button>`;
+        next.querySelector("#next-btn")!.addEventListener("click", () => location.reload());
+      }
+    };
+    tick();
+    countdownTimer = window.setInterval(tick, 1000);
   }
 
   new Keyboard(document.getElementById("keyboard")!, (key) => {
     if (mode === "menu") {
-      if (key !== "backspace") start();
+      if (key !== "backspace") play("daily");
       return;
     }
     if (mode !== "playing") return;
@@ -175,12 +237,19 @@ async function main() {
   };
   requestAnimationFrame(frameLoop);
 
-  showMenu();
+  if (history.seenHowTo) home();
+  else showHowTo();
 
   if (import.meta.env.DEV) {
     // Debug handle for poking at runs from the console / automated screenshots.
-    Object.assign(window, { __typo: { get session() { return session; }, map, start } });
+    const start = () => play("daily");
+    Object.assign(window, { __typo: { get session() { return session; }, map, start, play, history } });
   }
+}
+
+/** Dev only: `?date=YYYY-MM-DD` plays another day (to test streaks and history). */
+function devDate(): string | null {
+  return import.meta.env.DEV ? new URLSearchParams(location.search).get("date") : null;
 }
 
 /** Dev only: `?skin=N` dresses every obstacle and container in skin N, to review the looks. */

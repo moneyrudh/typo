@@ -1,4 +1,8 @@
 :root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
   --paper: #f3e9d6;
   --paper-dark: #e4d6bd;
   --ink: #231f2b;
@@ -41,8 +45,9 @@ body {
 /* Fixed logical frame, scaled to fit by main.ts */
 #frame {
   position: fixed;
-  left: 50%;
-  top: 50%;
+  /* centred in the area clear of the notch / home indicator */
+  left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2);
+  top: calc(50% + (var(--safe-top) - var(--safe-bottom)) / 2);
   width: var(--frame-w);
   height: var(--frame-h);
   transform-origin: 50% 50%;
@@ -310,7 +315,10 @@ body {
   display: none;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  /* "safe" keeps the top reachable once a screen is taller than the frame and scrolls */
+  justify-content: safe center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   gap: 16px;
   padding: 32px;
   text-align: center;
@@ -634,4 +642,111 @@ body {
   50% {
     opacity: 0.45;
   }
+}
+
+/* ---------- menu, how-to, daily results ---------- */
+.help {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 38px;
+  height: 38px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-family: var(--display);
+  font-size: 20px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.streak-pill {
+  padding: 4px 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--spot-a);
+  font-size: 14px;
+  font-weight: 600;
+}
+.how.small {
+  font-size: 14px;
+  color: color-mix(in srgb, var(--ink) 70%, transparent);
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+.steps li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.steps li b {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  background: var(--spot-a);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 16px;
+}
+.steps em {
+  font-style: normal;
+  font-family: var(--display);
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--spot-b) 30%, transparent);
+}
+.next {
+  font-size: 15px;
+  font-weight: 600;
+}
+.next b {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 20px;
+  letter-spacing: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.btn.small {
+  font-size: 16px;
+  padding: 10px 18px;
+}
+.history {
+  width: 100%;
+  max-width: 330px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding-top: 12px;
+  border-top: 2.5px dashed color-mix(in srgb, var(--ink) 35%, transparent);
+}
+.history div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.history b {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 20px;
+}
+.history span {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: color-mix(in srgb, var(--ink) 65%, transparent);
 }
