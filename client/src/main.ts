@@ -4,13 +4,13 @@ import { generateDailyMap, generatePracticeMap, msUntilNextDay, todayString } fr
 import { CONTAINER_SKINS, SKIN_COUNT } from "./content/skins";
 import { history, historyStats } from "./game/history";
 import { Session } from "./game/session";
-import type { DailyMap } from "./game/types";
+import type { DailyMap, Slot } from "./game/types";
 import { Keyboard } from "./input/keyboard";
 import { applyPaletteToCss, PALETTES } from "./render/palette";
 import { Scene } from "./render/scene";
 import { startGrain } from "./ui/grain";
 import { Hud } from "./ui/hud";
-import { OUTCOME_LABEL } from "./ui/ratings";
+import { outcomeLabel } from "./ui/ratings";
 import { bindRunGrid } from "./ui/runGrid";
 import { formatCountdown, howToHtml, menuHtml, resultsHtml, type ResultsView } from "./ui/screens";
 import { shareText } from "./ui/share";
@@ -86,7 +86,7 @@ async function main() {
     const s = new Session(runMap, {
       wordStart: (slot) => {
         hud.showWord(slot);
-        status.textContent = slot.tricky ? "tricky one — take your time!" : "type it!";
+        status.textContent = statusFor(slot);
         // the daily attempt is used up once the first word shows
         if (slot.index === 0) saveDaily(false);
       },
@@ -96,14 +96,16 @@ async function main() {
         hud.setScore(s.score);
         hud.setStreak(s.combo);
         hud.setProgress(++done, runMap.slots.length);
-        status.textContent = OUTCOME_LABEL[run.rating ?? "phew"].toLowerCase();
+        status.textContent = outcomeLabel(slot.action, run.rating ?? "phew").toLowerCase();
+        if (slot.action === "parry") history.markParry();
         saveDaily(false);
       },
       wordMissed: (slot) => {
         hud.wordMissed(slot);
         hud.setStreak(0);
         hud.setProgress(++done, runMap.slots.length);
-        status.textContent = "too slow!";
+        status.textContent = slot.action === "parry" ? "you took the hit!" : "too slow!";
+        if (slot.action === "parry") history.markParry();
         saveDaily(false);
       },
       action: (slot) => scene.onAction(slot),
@@ -114,6 +116,16 @@ async function main() {
       },
     });
     return s;
+  }
+
+  function statusFor(slot: Slot): string {
+    if (slot.tricky) return "tricky one — take your time!";
+    if (slot.action === "parry") {
+      // timing, not speed: the first parry ever spells it out
+      return history.seenParry ? "wait for it… last letter on the mark" : "hit the last letter as the bar reaches the mark";
+    }
+    if (slot.action === "strike") return "it's open — strike!";
+    return "type it!";
   }
 
   const dailyStats = () => historyStats(history.all(), map.date);

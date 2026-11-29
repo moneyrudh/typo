@@ -1,6 +1,10 @@
+import { PARRY_ZONE_REAL } from "../config";
 import type { SlotRun } from "../game/session";
 import type { Slot } from "../game/types";
-import { OUTCOME_LABEL } from "./ratings";
+import { outcomeLabel } from "./ratings";
+
+/** A little katana for fight plates (the ⚔ emoji is missing from many fonts). */
+const BLADE_ICON = `<svg class="blade" viewBox="0 0 44 22" aria-hidden="true"><path d="M2 15 L12 15 L12 11 L2 11 Z" fill="currentColor"/><rect x="12" y="7" width="3" height="12" rx="1" fill="currentColor"/><path d="M15 11.5 L36 9 Q41 9 42 11 L38 14.5 L15 14.5 Z" fill="var(--paper)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
@@ -12,8 +16,12 @@ export class Hud {
   private word = $("#word");
   private wordLetters = $("#word-letters");
   private wordTag = $("#word-tag");
-  private timer = $("#word-timer");
+  private timer = $("#word-timer-wrap");
   private timerFill = $("#word-timer-fill");
+  private timerZone = $("#word-timer-zone");
+  /** Parry plates charge towards a mark instead of draining (timing, not speed). */
+  private parry = false;
+  private zone = 0; // fraction of the window that counts as a deflect
   private vignette = $("#vignette");
   private popups = $("#popups");
   private shownScore = 0;
@@ -56,10 +64,25 @@ export class Hud {
         return span;
       }),
     );
-    this.wordTag.textContent = slot.tricky ? "★ tricky" : "";
-    this.word.className = slot.tricky ? "show tricky" : "show";
+    const fight = slot.action === "parry" || slot.action === "strike";
+    if (fight) this.wordTag.innerHTML = `${BLADE_ICON}${slot.action}`;
+    else this.wordTag.textContent = slot.tricky ? "★ tricky" : "";
+    this.word.className = `show${this.plateClass(slot)}`;
     this.timer.style.visibility = "visible";
+    this.parry = slot.action === "parry";
+    this.zone = this.parry ? Math.min(0.5, PARRY_ZONE_REAL / slot.windowReal) : 0;
+    this.timerZone.style.width = `${this.zone * 100}%`;
+    this.timer.style.setProperty("--zone", `${this.zone * 100}%`);
+    this.timerZone.classList.remove("now");
+    this.timer.classList.remove("now");
     this.updateTyped(slot, { typed: "" } as SlotRun);
+  }
+
+  private plateClass(slot: Slot) {
+    if (slot.tricky) return " tricky";
+    if (slot.action === "parry") return " combat parry";
+    if (slot.action === "strike") return " combat";
+    return "";
   }
 
   updateTyped(slot: Slot, run: Pick<SlotRun, "typed">) {
@@ -73,22 +96,24 @@ export class Hud {
         span.textContent = ok ? slot.word[i] : run.typed[i];
       } else {
         span.className = i === run.typed.length ? "l caret" : "l";
+        // a parry's last letter is the deflect: it glows and waits for the mark
+        if (this.parry && i === spans.length - 1) span.className += " last";
         span.textContent = slot.word[i];
       }
     }
   }
 
   wordComplete(slot: Slot, run: SlotRun) {
-    this.word.className = slot.tricky ? "show tricky stamp" : "show stamp";
+    this.word.className = `show${this.plateClass(slot)} stamp`;
     this.timer.style.visibility = "hidden";
     const rating = run.rating ?? "phew";
-    this.popup(OUTCOME_LABEL[rating], rating);
+    this.popup(outcomeLabel(slot.action, rating), rating);
   }
 
   wordMissed(slot: Slot) {
-    this.word.className = slot.tricky ? "show tricky miss" : "show miss";
+    this.word.className = `show${this.plateClass(slot)} miss`;
     this.timer.style.visibility = "hidden";
-    this.popup(OUTCOME_LABEL.missed, "missed");
+    this.popup(outcomeLabel(slot.action, "missed"), "missed");
   }
 
   private popup(text: string, kind: string) {
@@ -102,8 +127,16 @@ export class Hud {
   /** Per-frame bits: window timer, slow-mo vignette, rolling score. */
   frame(windowLeft: number | null, slowness: number, realDt: number) {
     if (windowLeft !== null) {
-      this.timerFill.style.transform = `scaleX(${windowLeft})`;
-      this.timerFill.classList.toggle("low", windowLeft < 0.3);
+      if (this.parry) {
+        this.timerFill.style.transform = `scaleX(${1 - windowLeft})`;
+        this.timerFill.classList.remove("low");
+        const now = windowLeft <= this.zone;
+        this.timerZone.classList.toggle("now", now);
+        this.timer.classList.toggle("now", now);
+      } else {
+        this.timerFill.style.transform = `scaleX(${windowLeft})`;
+        this.timerFill.classList.toggle("low", windowLeft < 0.3);
+      }
     }
     this.vignette.style.opacity = slowness.toFixed(3);
 

@@ -25,6 +25,9 @@ export const ACTIONS: Record<Action, ActionSpec> = {
   // gap moves reach the near edge (take-off) at `contact`; a miss catches the far ledge
   leap: { duration: 1.1, contact: 0.24, crashDur: 0.95, rise: 0 },
   wallrun: { duration: 1.1, contact: 0.2, crashDur: 1.05, rise: 0 },
+  // combat: `contact` is when blade meets blade (parry) or the cut lands (strike)
+  parry: { duration: 0.8, contact: 0.3, crashDur: 0.85, rise: 0 },
+  strike: { duration: 0.95, contact: 0.3, crashDur: 0.9, rise: 0 },
 };
 
 /** Height of one level (a raised platform), in world units. */
@@ -44,6 +47,8 @@ export type ObstacleSpec = {
    * underground). Omitted = anywhere. The generator only places it where it fits.
    */
   levels?: [number, number];
+  /** An enemy rather than an object: drawn and animated by render/enemy.ts. */
+  enemy?: boolean;
   /** Part of the ground (walls, edges) rather than an object, so it may repeat a bit more. */
   structural?: boolean;
 };
@@ -60,4 +65,6 @@ export const OBSTACLES: Record<ObstacleKind, ObstacleSpec> = {
   edge: { action: "drop", width: 0, height: PLATFORM_H, structural: true },
   gap: { action: "leap", width: 0, height: 0, span: 165, levels: [1, Infinity] }, // between rooftops
   wallgap: { action: "wallrun", width: 0, height: 0, span: 230, levels: [1, Infinity] },
+  ninja: { action: "parry", width: 0, height: 0, enemy: true },
+  opening: { action: "strike", width: 0, height: 0, enemy: true },
 };

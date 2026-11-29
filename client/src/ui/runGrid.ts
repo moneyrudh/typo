@@ -1,5 +1,5 @@
 import type { DailyMap, SlotOutcome } from "../game/types";
-import { OUTCOME_LABEL } from "./ratings";
+import { outcomeLabel } from "./ratings";
 
 // The run at a glance on the results screen: 20 numbered tiles in two rows of 10, one per
 // word, coloured by rating. Below them a caption shows the colour legend, or the word and
@@ -22,7 +22,7 @@ export function runGridHtml(map: DailyMap, outcomes: SlotOutcome[]): string {
       const tricky = map.slots[i].tricky ? " tricky" : "";
       // the button is a fixed hit area; only the inner face moves, so hovering near an
       // edge can't push the tile out from under the pointer
-      return `<button class="tile" data-i="${i}" style="--i:${i}" aria-label="word ${i + 1}: ${map.slots[i].word}, ${OUTCOME_LABEL[o]}"><span class="face sq ${o}${tricky}">${i + 1}</span></button>`;
+      return `<button class="tile" data-i="${i}" style="--i:${i}" aria-label="word ${i + 1}: ${map.slots[i].word}, ${outcomeLabel(map.slots[i].action, o)}"><span class="face sq ${o}${tricky}">${i + 1}</span></button>`;
     })
     .join("");
   return `<div class="run-grid">
@@ -43,7 +43,7 @@ export function bindRunGrid(root: HTMLElement, map: DailyMap, outcomes: SlotOutc
     }
     root.querySelector(`.tile[data-i="${i}"]`)?.classList.add("on");
     const s = map.slots[i];
-    caption.innerHTML = `<span class="num">#${i + 1}</span><b>${s.word}</b><span class="rating sq ${outcomes[i]}">${OUTCOME_LABEL[outcomes[i]]}</span>${s.tricky ? `<span class="num">tricky</span>` : ""}`;
+    caption.innerHTML = `<span class="num">#${i + 1}</span><b>${s.word}</b><span class="rating sq ${outcomes[i]}">${outcomeLabel(s.action, outcomes[i])}</span>${s.tricky ? `<span class="num">tricky</span>` : ""}`;
   };
   root.querySelectorAll<HTMLElement>(".tile").forEach((t) => {
     const i = Number(t.dataset.i);
