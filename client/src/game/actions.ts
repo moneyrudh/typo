@@ -1,9 +1,9 @@
 import type { Action, ObstacleKind } from "./types";
 
 // The move registry (game side): how long each move takes, when it reaches its obstacle,
-// and how it changes the runner's height. A new move is one entry here, its words in
-// content/words.ts, and its animation + effects in render/character/anim.ts and
-// render/moveFx.ts.
+// and how it changes the runner's height. Obstacles list the actions that can clear them.
+// A new move is one entry here, its words in content/words.ts, and its animation + effects
+// in render/character/anim.ts and render/moveFx.ts.
 
 export type ActionSpec = {
   /** Game-seconds the move takes, starting at t2. */
@@ -25,6 +25,8 @@ export const ACTIONS: Record<Action, ActionSpec> = {
   // gap moves reach the near edge (take-off) at `contact`; a miss catches the far ledge
   leap: { duration: 1.1, contact: 0.24, crashDur: 0.95, rise: 0 },
   wallrun: { duration: 1.1, contact: 0.2, crashDur: 1.05, rise: 0 },
+  flip: { duration: 1.05, contact: 0.5, crashDur: 0.6, rise: 0 },
+  flipoff: { duration: 1.1, contact: 0.12, crashDur: 0.8, rise: -1 },
   // combat: `contact` is when blade meets blade (parry) or the cut lands (strike)
   parry: { duration: 0.8, contact: 0.3, crashDur: 0.85, rise: 0 },
   strike: { duration: 0.95, contact: 0.3, crashDur: 0.9, rise: 0 },
@@ -34,7 +36,11 @@ export const ACTIONS: Record<Action, ActionSpec> = {
 export const PLATFORM_H = 84;
 
 export type ObstacleSpec = {
-  action: Action;
+  /**
+   * Every action that clears it (all with the same rise); the generator picks one per slot,
+   * so the same obstacle can ask for different words. The first is the classic one.
+   */
+  actions: Action[];
   width: number;
   /** Top surface (hand/feet contact) height above its base. */
   height: number;
@@ -54,17 +60,17 @@ export type ObstacleSpec = {
 };
 
 export const OBSTACLES: Record<ObstacleKind, ObstacleSpec> = {
-  crate: { action: "jump", width: 48, height: 48 },
-  barrier: { action: "jump", width: 66, height: 44, levels: [0, 0] }, // road works
-  acunit: { action: "jump", width: 58, height: 50 },
-  beam: { action: "slide", width: 18, height: 86, underside: 64 },
-  sign: { action: "slide", width: 84, height: 96, underside: 66, levels: [0, 0] }, // shop sign
-  railing: { action: "vault", width: 8, height: 42 },
-  bench: { action: "vault", width: 30, height: 44, levels: [0, 0] }, // street furniture
-  ledge: { action: "climb", width: 0, height: PLATFORM_H, structural: true },
-  edge: { action: "drop", width: 0, height: PLATFORM_H, structural: true },
-  gap: { action: "leap", width: 0, height: 0, span: 165, levels: [1, Infinity] }, // between rooftops
-  wallgap: { action: "wallrun", width: 0, height: 0, span: 230, levels: [1, Infinity] },
-  ninja: { action: "parry", width: 0, height: 0, enemy: true },
-  opening: { action: "strike", width: 0, height: 0, enemy: true },
+  crate: { actions: ["jump", "flip"], width: 48, height: 48 },
+  barrier: { actions: ["jump", "flip"], width: 66, height: 44, levels: [0, 0] }, // road works
+  acunit: { actions: ["jump", "flip"], width: 58, height: 50 },
+  beam: { actions: ["slide"], width: 18, height: 86, underside: 64 },
+  sign: { actions: ["slide"], width: 84, height: 96, underside: 66, levels: [0, 0] }, // shop sign
+  railing: { actions: ["vault"], width: 8, height: 42 },
+  bench: { actions: ["vault"], width: 30, height: 44, levels: [0, 0] }, // street furniture
+  ledge: { actions: ["climb"], width: 0, height: PLATFORM_H, structural: true },
+  edge: { actions: ["drop", "flipoff"], width: 0, height: PLATFORM_H, structural: true },
+  gap: { actions: ["leap"], width: 0, height: 0, span: 165, levels: [1, Infinity] }, // between rooftops
+  wallgap: { actions: ["wallrun"], width: 0, height: 0, span: 230, levels: [1, Infinity] },
+  ninja: { actions: ["parry"], width: 0, height: 0, enemy: true },
+  opening: { actions: ["strike"], width: 0, height: 0, enemy: true },
 };

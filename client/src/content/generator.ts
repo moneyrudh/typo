@@ -17,7 +17,7 @@ import { CHUNKS, ENCOUNTER, isStairs, LENGTH_BY_DIFFICULTY, wordCount, type Chun
 import { assignSkins } from "./skins";
 import { poolFor, TRICKY } from "./words";
 
-const CONTENT_VERSION = 4;
+const CONTENT_VERSION = 5;
 const FIRST_SLOT_GAME = 1.4; // run-up before the first word
 
 type SlotPlan = { obstacle: ObstacleKind; action: Action; word: string; tricky: boolean; lead: number };
@@ -33,6 +33,7 @@ const FINALE_OBSTACLES: Partial<Record<Action, ChunkSlot>> = {
   vault: { obstacles: ["railing", "bench"] },
   climb: { obstacles: ["ledge"] },
   leap: { obstacles: ["gap"] },
+  flip: { obstacles: ["acunit", "crate", "barrier"] },
 };
 
 /**
@@ -118,7 +119,7 @@ function planSlots(rng: Rng, biome: Biome): Plan[] {
       fought = true;
       for (const cs of ENCOUNTER.slots as ChunkSlot[]) {
         const obstacle = cs.obstacles[0];
-        const action = OBSTACLES[obstacle].action;
+        const action = OBSTACLES[obstacle].actions[0];
         const word = pickWord(rng, poolFor(action, biome), LENGTH_BY_DIFFICULTY[ENCOUNTER.difficulty], used);
         plans.push({ obstacle, action, word, tricky: false, lead: cs.lead ?? 0 });
         words++;
@@ -157,7 +158,8 @@ function planSlots(rng: Rng, biome: Biome): Plan[] {
       if (choices.length === 0) choices = slotOptions(cs, level, range, uses, Infinity);
       const obstacle = rng.pick(choices);
       uses.set(obstacle, (uses.get(obstacle) ?? 0) + 1);
-      const action = OBSTACLES[obstacle].action;
+      // any move that clears it, so the same obstacles ask for different words
+      const action = rng.pick(OBSTACLES[obstacle].actions);
       level += ACTIONS[action].rise;
       const word = pickWord(rng, poolFor(action, biome), LENGTH_BY_DIFFICULTY[chunk.difficulty], used);
       plans.push({ obstacle, action, word, tricky: false, lead: (cs.lead ?? 0) + rng.next() * 0.35 });
@@ -189,7 +191,7 @@ function slotOptions(cs: ChunkSlot, level: number, range: Levels, uses: Uses, ca
   return cs.obstacles.filter((kind) => {
     const spec = OBSTACLES[kind];
     const [lo, hi] = spec.levels ?? [-Infinity, Infinity];
-    const to = level + ACTIONS[spec.action].rise;
+    const to = level + riseOf(kind);
     const fresh = (uses.get(kind) ?? 0) < (spec.structural ? cap + 1 : cap);
     return level >= lo && level <= hi && to >= range[0] && to <= range[1] && fresh;
   });
@@ -210,10 +212,13 @@ function walk(chunk: Chunk, level: number, range: Levels, uses: Uses, cap: numbe
     if (options.length === 0) return null;
     const kind = options.reduce((a, b) => ((uses.get(b) ?? 0) < (uses.get(a) ?? 0) ? b : a));
     uses.set(kind, (uses.get(kind) ?? 0) + 1);
-    level += ACTIONS[OBSTACLES[kind].action].rise;
+    level += riseOf(kind);
   }
   return level;
 }
+
+/** Levels an obstacle takes the runner up or down (the same for all of its actions). */
+const riseOf = (kind: ObstacleKind) => ACTIONS[OBSTACLES[kind].actions[0]].rise;
 
 function pickWord(rng: Rng, pool: string[], [min, max]: [number, number], used: Set<string>): string {
   let candidates = pool.filter((w) => w.length >= min && w.length <= max && !used.has(w));
