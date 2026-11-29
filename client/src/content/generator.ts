@@ -18,7 +18,7 @@ import { assignSkins } from "./skins";
 import { poolFor, TRICKY } from "./words";
 
 const CONTENT_VERSION = 5;
-const FIRST_SLOT_GAME = 1.4; // run-up before the first word
+const FIRST_SLOT_GAME = 1.9; // run-up before the first word (incl. hopping off the logo)
 
 type SlotPlan = { obstacle: ObstacleKind; action: Action; word: string; tricky: boolean; lead: number };
 type Plan = SlotPlan | { stairs: 1 | -1 };
@@ -67,10 +67,8 @@ export function generateDailyMap(date: string): DailyMap {
   const biome: Biome = "city";
 
   const plans = planSlots(rng, biome);
-  const { slots, stairs } = timeSlots(plans);
-  const last = slots[slots.length - 1];
-  const lastSpec = ACTIONS[last.action];
-  const endT = Math.max(last.t2 + last.actionDur, last.hitT + lastSpec.crashDur) + RUN_TAIL_GAME;
+  const { slots, stairs, end } = timeSlots(plans);
+  const endT = end + RUN_TAIL_GAME;
 
   const terrain = buildTerrain(slots, stairs, RUN_SPEED * endT);
   const platforms = platformsFrom(terrain);
@@ -173,13 +171,17 @@ function planSlots(rng: Rng, biome: Biome): Plan[] {
   const cap = REPEAT_CAPS.slice(1).find((c) => finaleOptions(c).length)!;
   const finaleAction = rng.pick(finaleOptions(cap));
   const choices = slotOptions(FINALE_OBSTACLES[finaleAction]!, level, range, uses, cap);
+  const finale = rng.pick(choices);
+  level += riseOf(finale);
   plans.push({
-    obstacle: rng.pick(choices),
+    obstacle: finale,
     action: finaleAction,
     word: rng.pick(TRICKY[finaleAction]!),
     tricky: true,
     lead: 0.6,
   });
+  // and back down to the street, where the scoreboard stands
+  for (; level > 0; level--) plans.push({ stairs: -1 });
   return plans;
 }
 
@@ -230,7 +232,7 @@ function pickWord(rng: Rng, pool: string[], [min, max]: [number, number], used: 
 }
 
 /** Lay slots out on the timeline so no two windows, actions or crashes overlap. */
-function timeSlots(plans: Plan[]): { slots: Slot[]; stairs: Stairs[] } {
+function timeSlots(plans: Plan[]): { slots: Slot[]; stairs: Stairs[]; end: number } {
   const slots: Slot[] = [];
   const stairs: Stairs[] = [];
   let prevEnd = FIRST_SLOT_GAME - SLOWMO_RAMP_GAME - WINDOW_GAME_GAP - MIN_SLOT_GAP_GAME;
@@ -272,5 +274,6 @@ function timeSlots(plans: Plan[]): { slots: Slot[]; stairs: Stairs[] } {
     prevEnd = Math.max(t2 + spec.duration, hitT + spec.crashDur);
   }
 
-  return { slots, stairs };
+  // `end`: when the last move (or flight of stairs) is over
+  return { slots, stairs, end: prevEnd };
 }

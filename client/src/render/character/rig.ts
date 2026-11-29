@@ -28,7 +28,7 @@ import { DIM, type Pose } from "./pose";
 export type RigOptions = { outfit?: Outfit; look?: "hero" | "ninja"; facing?: 1 | -1 };
 
 const LINE = 1.6; // outline thickness
-const YAW = -0.32; // turn the body a little towards the camera
+export const YAW = -0.32; // turn the body a little towards the camera
 const HEAD = 11; // skull radius
 
 type LimbRig = { root: Object3D; mid: Object3D; end: Object3D };
@@ -296,9 +296,14 @@ export class Rig {
     return this.head.localToWorld(out.set(-HEAD - 1, 6.5, side * 1.5));
   }
 
-  /** Pose the rig. `x`, `y` are the pelvis position in world units. */
-  apply(p: Pose, worldX: number, worldY: number) {
-    this.root.position.set(worldX, worldY, 0);
+  /** Turn the whole body (radians about y). The default is a slight turn to the camera. */
+  setYaw(yaw = YAW) {
+    this.root.rotation.y = yaw * this.root.scale.x;
+  }
+
+  /** Pose the rig. `x`, `y`, `z` are the pelvis position in world units. */
+  apply(p: Pose, worldX: number, worldY: number, worldZ = 0) {
+    this.root.position.set(worldX, worldY, worldZ);
     this.body.rotation.set(p.roll, 0, -p.pitch);
     this.spine.rotation.set(0, p.twist * 0.35, -p.spine);
     this.chest.rotation.set(0, p.twist * 0.65, -p.chest);

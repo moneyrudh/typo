@@ -45,7 +45,9 @@ export class Scarf {
     this.layout();
   }
 
+  /** `anchor` is in world space (converted into the scarf's parent's space). */
   update(anchor: Vector3, dt: number) {
+    this.group.parent?.worldToLocal(anchor);
     if (this.pts[0].distanceTo(anchor) > 120) this.reset(anchor);
     if (dt > 0) {
       this.t += dt;

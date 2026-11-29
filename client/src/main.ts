@@ -12,10 +12,11 @@ import { startGrain } from "./ui/grain";
 import { Hud } from "./ui/hud";
 import { outcomeLabel } from "./ui/ratings";
 import { bindRunGrid } from "./ui/runGrid";
-import { formatCountdown, howToHtml, menuHtml, resultsHtml, type ResultsView } from "./ui/screens";
+import { peel } from "./ui/peel";
+import { boardPaint, formatCountdown, howToHtml, menuHtml, modesHtml, resultsHtml, type ResultsView } from "./ui/screens";
 import { shareText } from "./ui/share";
 
-type Mode = "menu" | "howto" | "playing" | "results";
+type Mode = "menu" | "modes" | "howto" | "starting" | "playing" | "finishing" | "results";
 type RunKind = "daily" | "practice";
 
 const frame = document.getElementById("frame")!;
@@ -74,6 +75,7 @@ async function main() {
   let runMap = map;
   let session = createSession();
   let countdownTimer = 0;
+  let busy = false; // a transition is under way; ignore clicks and keys
 
   /** The daily result so far: saved as soon as the run counts, updated after every word. */
   function saveDaily(complete: boolean) {
@@ -112,7 +114,7 @@ async function main() {
       crash: (slot) => scene.onCrash(slot),
       finish: (r) => {
         saveDaily(true);
-        showResults({ map: runMap, r, kind, complete: true, stats: dailyStats() });
+        finish({ map: runMap, r, kind, complete: true, stats: dailyStats() });
       },
     });
     return s;
@@ -130,22 +132,47 @@ async function main() {
 
   const dailyStats = () => historyStats(history.all(), map.date);
 
-  function play(k: RunKind) {
+  /**
+   * Start a run. The runner is sitting somewhere (the logo, or the scoreboard for practice
+   * after a run): the menu peels away while they stand up, then they jump off and run.
+   */
+  async function play(k: RunKind) {
+    if (busy) return;
     // a tab left open past midnight: load the new day instead of replaying yesterday
     if (k === "daily" && todayString() !== loadedOn) return location.reload();
     if (k === "daily" && history.get(map.date)) return home();
+    busy = true;
+    const fromBoard = mode === "results";
     kind = k;
     runMap = k === "daily" ? map : generatePracticeMap();
     session = createSession();
-    scene.load(runMap);
+    // practice from the start keeps today's street and logo; after a run it carries on
+    // from the scoreboard
+    if (fromBoard) scene.append(runMap);
+    else if (k === "practice") scene.load(runMap, map.date);
     hud.reset(runMap.slots.length);
-    status.textContent = k === "practice" ? "practice — doesn't count" : "get ready…";
+    mode = "starting";
+    window.clearInterval(countdownTimer);
+    scene.rise();
+    await Promise.all([peel(overlay, "out"), wait(450)]);
     overlay.className = "";
     overlay.replaceChildren();
+    frame.classList.remove("ui-open");
+    status.textContent = k === "practice" ? "practice — doesn't count" : "get ready…";
+    scene.run();
     mode = "playing";
+    busy = false;
   }
 
-  /** Back to today's map with the runner jogging behind the overlay. */
+  /** The run is over: the runner slows down and hops onto the scoreboard, then the results. */
+  async function finish(view: ResultsView) {
+    mode = "finishing";
+    scene.finish(boardPaint(view));
+    await wait(1300);
+    showResults(view);
+  }
+
+  /** Back to today's map, sitting on the logo (or the scoreboard if today is done). */
   function idle() {
     kind = "daily";
     runMap = map;
@@ -158,33 +185,60 @@ async function main() {
   function home() {
     const rec = history.get(map.date);
     if (!rec) return showMenu();
-    idle();
-    showResults({ map, r: rec, kind: "daily", complete: rec.complete, stats: dailyStats() });
+    const view: ResultsView = { map, r: rec, kind: "daily", complete: rec.complete, stats: dailyStats() };
+    scene.toBoard(boardPaint(view));
+    showResults(view);
   }
 
+  /** Swap the overlay's contents and peel the new ones in. */
   function open(html: string, m: Mode) {
     mode = m;
     window.clearInterval(countdownTimer);
     overlay.innerHTML = html;
     overlay.className = "open";
-    overlay.scrollTop = 0;
+    frame.classList.add("ui-open");
     status.textContent = "";
+    placeAnchors();
+    void peel(overlay, "in");
+  }
+
+  /** Leave the current screen: peel it out first. */
+  async function leave(next: () => void) {
+    if (busy) return;
+    busy = true;
+    await peel(overlay, "out");
+    busy = false;
+    next();
   }
 
   function showMenu() {
-    idle();
+    scene.toLogo();
     open(menuHtml(map, dailyStats()), "menu");
-    overlay.querySelector("#start-btn")!.addEventListener("click", () => play("daily"));
+    overlay.querySelector("#start-btn")!.addEventListener("click", (e) => {
+      (e.currentTarget as HTMLElement).classList.add("pressed");
+      play("daily");
+    });
     overlay.querySelector("#practice-btn")!.addEventListener("click", () => play("practice"));
-    overlay.querySelector("#help-btn")!.addEventListener("click", showHowTo);
+    overlay.querySelector("#help-btn")!.addEventListener("click", () => leave(showHowTo));
+    overlay.querySelector("#modes-btn")!.addEventListener("click", () => leave(showModes));
+  }
+
+  function showModes() {
+    scene.toModes(true);
+    open(modesHtml(), "modes");
+    const back = () => leave(() => (scene.toModes(false), showMenu()));
+    overlay.querySelector("#daily-btn")!.addEventListener("click", back);
+    overlay.querySelector("#back-btn")!.addEventListener("click", back);
   }
 
   function showHowTo() {
     open(howToHtml(), "howto");
-    overlay.querySelector("#howto-ok")!.addEventListener("click", () => {
-      history.markHowTo();
-      home();
-    });
+    overlay.querySelector("#howto-ok")!.addEventListener("click", () =>
+      leave(() => {
+        history.markHowTo();
+        home();
+      }),
+    );
   }
 
   function showResults(view: ResultsView) {
@@ -192,7 +246,7 @@ async function main() {
     bindRunGrid(overlay.querySelector(".run-grid")!, view.map, view.r.outcomes);
 
     if (view.kind === "practice") {
-      overlay.querySelector("#back-btn")!.addEventListener("click", home);
+      overlay.querySelector("#back-btn")!.addEventListener("click", () => wipe(() => (idle(), home())));
       overlay.querySelector("#again-btn")!.addEventListener("click", () => play("practice"));
       return;
     }
@@ -223,6 +277,33 @@ async function main() {
     countdownTimer = window.setInterval(tick, 1000);
   }
 
+  /** An ink wipe across the frame, for jumps too far to pan (practice → today's run). */
+  function wipe(mid: () => void) {
+    if (busy) return;
+    busy = true;
+    const el = document.getElementById("wipe")!;
+    el.classList.remove("go");
+    void el.offsetWidth;
+    el.classList.add("go");
+    setTimeout(() => {
+      mid();
+      busy = false;
+    }, 330);
+    setTimeout(() => el.classList.remove("go"), 750);
+  }
+
+  /** Move every pinned label to where its place in the world is on screen. */
+  function placeAnchors() {
+    for (const el of overlay.querySelectorAll<HTMLElement>(".anchor")) {
+      const at = scene.anchorOnScreen(el.dataset.anchor!);
+      el.style.visibility = at ? "" : "hidden";
+      if (at) {
+        el.style.left = `${at.x.toFixed(1)}px`;
+        el.style.top = `${at.y.toFixed(1)}px`;
+      }
+    }
+  }
+
   new Keyboard(document.getElementById("keyboard")!, (key) => {
     if (mode === "menu") {
       if (key !== "backspace") play("daily");
@@ -241,21 +322,22 @@ async function main() {
   const frameLoop = (now: number) => {
     const realDt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    // Outside a run the runner jogs in place behind the overlay.
-    const gameDt = mode === "playing" ? session.update(realDt) : realDt * 0.5;
+    const gameDt = mode === "playing" ? session.update(realDt) : 0;
     scene.update(session, realDt, gameDt);
+    if (overlay.className === "open") placeAnchors();
     hud.frame(session.windowLeft, session.slowness, realDt);
     requestAnimationFrame(frameLoop);
   };
   requestAnimationFrame(frameLoop);
 
+  scene.load(map);
   if (history.seenHowTo) home();
   else showHowTo();
 
   if (import.meta.env.DEV) {
     // Debug handle for poking at runs from the console / automated screenshots.
     const start = () => play("daily");
-    Object.assign(window, { __typo: { get session() { return session; }, map, start, play, history } });
+    Object.assign(window, { __typo: { get session() { return session; }, map, start, play, history, scene } });
   }
 }
 
@@ -272,5 +354,7 @@ function devOverrides(map: DailyMap) {
   for (const s of map.slots) s.skin = n % SKIN_COUNT[s.obstacle];
   for (const pf of map.platforms) pf.skins = pf.skins.map(() => n % CONTAINER_SKINS.length);
 }
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 main();

@@ -27,24 +27,31 @@ export const SIDEWALK_Z = -80; // front edge of the sidewalk
 const BUILDING_Z = -230; // front face of the near building row
 const FAR_Z = -760;
 
+/** Where each layer of a stretch of city ends, so the next stretch can carry on from there. */
+export type WorldEnds = { near: number; far: number; sky: number };
+
 export class World {
   readonly group = new Group();
+  readonly ends: WorldEnds;
   private facades: CanvasTexture[];
 
+  /** A stretch of city over [xMin, xMax]; `from` continues the layers of the stretch before. */
   constructor(
     private readonly pal: Palette,
     private readonly tex: Textures,
     seed: string,
     xMin: number,
     xMax: number,
+    from?: WorldEnds,
   ) {
     const rng = createRng(`${seed}:world`);
     this.facades = pal.buildings.map((c) => facadeTexture(pal, c, 4, 4, rng.next));
     this.road(xMin, xMax);
     this.sidewalk(xMin, xMax, rng);
-    this.buildings(xMin, xMax, rng, BUILDING_Z, 1);
-    this.buildings(xMin - 600, xMax + 600, rng, FAR_Z, 0);
-    this.skyline(xMin - 2000, xMax + 3000, rng);
+    const near = this.buildings(from?.near ?? xMin, xMax, rng, BUILDING_Z, 1);
+    const far = this.buildings(from?.far ?? xMin - 600, xMax + 600, rng, FAR_Z, 0);
+    this.skyline(from?.sky ?? xMin - 2000, xMax + 3000, rng);
+    this.ends = { near, far, sky: xMax + 3000 };
   }
 
   private road(x0: number, x1: number) {
@@ -154,9 +161,11 @@ export class World {
     return g;
   }
 
-  private buildings(x0: number, x1: number, rng: Rng, z: number, near: number) {
+  /** A row of buildings from x0 until past x1; returns where the last one ends. */
+  private buildings(x0: number, x1: number, rng: Rng, z: number, near: number): number {
     const { pal } = this;
-    for (let x = x0; x < x1; ) {
+    let x = x0;
+    while (x < x1) {
       const w = rng.int(near ? 150 : 200, near ? 290 : 380);
       const h = near ? rng.int(150, 400) : rng.int(260, 640);
       const d = near ? rng.int(140, 220) : 260;
@@ -199,6 +208,7 @@ export class World {
       }
       x += w + (near ? rng.int(0, 40) : rng.int(-40, 30));
     }
+    return x;
   }
 
   private waterTower(x: number, y: number, z: number) {

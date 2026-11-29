@@ -400,24 +400,147 @@ body {
 
 /* ---------- Overlay screens ---------- */
 
+/* The screens around a run live in the world (see ui/screens.ts): the overlay itself is
+   see-through; labels pin to places in the 3D scene and the rest sits in a dock over the
+   keyboard area. */
 #overlay {
   position: absolute;
   inset: 0;
   display: none;
-  flex-direction: column;
-  align-items: center;
-  /* "safe" keeps the top reachable once a screen is taller than the frame and scrolls */
-  justify-content: safe center;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  gap: 16px;
-  padding: 32px;
+  pointer-events: none;
   text-align: center;
-  background: color-mix(in srgb, var(--paper) 88%, transparent);
-  backdrop-filter: blur(2px);
 }
 #overlay.open {
+  display: block;
+}
+#overlay button,
+#overlay .dock {
+  pointer-events: auto;
+}
+#frame.ui-open #hud-top,
+#frame.ui-open #word,
+#frame.ui-open #popups {
+  visibility: hidden;
+}
+
+.dock {
+  position: absolute;
+  top: var(--game-h);
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* "safe" keeps the top reachable when the content is taller and scrolls */
+  justify-content: safe center;
+  gap: 12px;
+  padding: 16px 24px calc(16px + var(--safe-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--paper);
+  border-top: 4px solid var(--ink);
+}
+.dock.results {
+  gap: 10px;
+}
+
+/* pinned to a place in the world: main.ts sets left/top every frame */
+.anchor {
+  position: absolute;
+  left: -999px;
+  top: -999px;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+.tag {
+  padding: 3px 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: 3px 2px 0 var(--spot-b);
+  font-weight: 700;
+  font-size: 15px;
+  transform: rotate(-2deg);
+}
+/* the label painted on a signpost's plank */
+.sign {
+  min-width: 92px;
+  padding: 4px 10px;
+  border: none;
+  background: none;
+  font-family: var(--display);
+  font-size: 19px;
+  letter-spacing: 0.5px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.sign:hover {
+  color: var(--spot-b);
+}
+
+/* inertia: lines peel off with a little anticipation and skew, and land with a settle */
+.peel-out {
+  animation: peel-out 0.42s cubic-bezier(0.55, 0, 0.85, 0.35) var(--d, 0ms) forwards;
+}
+.peel-in {
+  animation: peel-in 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.12) var(--d, 0ms) both;
+}
+@keyframes peel-out {
+  0% {
+    transform: none;
+  }
+  18% {
+    transform: translateX(6px) skewX(4deg);
+  }
+  100% {
+    transform: translateX(-150%) skewX(-16deg);
+    opacity: 0;
+  }
+}
+@keyframes peel-in {
+  0% {
+    transform: translateX(130%) skewX(-14deg);
+    opacity: 0;
+  }
+  70% {
+    transform: translateX(-3%) skewX(2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .peel-out,
+  .peel-in {
+    animation: none;
+  }
+}
+
+/* a riso ink wipe between places that are too far apart to pan to */
+#wipe {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  background: var(--ink);
+  transform: translateX(105%);
+}
+#wipe.go {
+  animation: wipe 0.7s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+@keyframes wipe {
+  0% {
+    transform: translateX(105%);
+  }
+  45%,
+  55% {
+    transform: none;
+  }
+  100% {
+    transform: translateX(-105%);
+  }
 }
 .logo {
   font-family: var(--display);
@@ -626,6 +749,13 @@ body {
 }
 .result-actions .btn {
   padding: 12px 0;
+}
+/* one action now (practice is a sign in the world): SHARE on the right, as before */
+.result-actions.daily .btn {
+  grid-column: 2;
+}
+.result-actions.practice .link {
+  justify-self: start;
 }
 .link {
   font-family: var(--ui);
@@ -840,4 +970,23 @@ body {
   font-weight: 600;
   line-height: 1.1;
   color: color-mix(in srgb, var(--ink) 65%, transparent);
+}
+
+/* START squashes like a key cap before it peels away */
+.btn.pressed {
+  transform: translate(3px, 4px) scaleY(0.9);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+/* the how-to fits the dock (the keyboard area) */
+.dock .steps {
+  gap: 7px;
+  max-width: 380px;
+}
+.dock .steps li {
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+.dock .sub + .steps {
+  margin-top: -4px;
 }
