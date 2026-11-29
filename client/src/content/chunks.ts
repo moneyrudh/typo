@@ -3,7 +3,8 @@ import type { Biome, ObstacleKind } from "../game/types";
 // A chunk is a short, hand-authored stretch of course. The generator strings chunks
 // together and fills each slot with a word. `lead` adds extra run-up (game-seconds)
 // before a slot on top of the minimum spacing the generator enforces.
-// Chunks must end at the elevation they start at: every "ledge" needs a matching "edge".
+// Chunks connect by level: the generator only places a chunk where its climbs and drops
+// keep the runner between street level and MAX_LEVEL, so pieces always join up.
 
 export type ChunkSlot = {
   obstacles: ObstacleKind[]; // one is picked at random

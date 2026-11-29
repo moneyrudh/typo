@@ -9,8 +9,9 @@ import {
   windowRealFor,
 } from "../config";
 import { createRng, type Rng } from "../engine/rng";
-import { ACTIONS, OBSTACLES, PLATFORM_H } from "../game/actions";
-import type { Action, Biome, DailyMap, ObstacleKind, Platform, Slot } from "../game/types";
+import { ACTIONS, MAX_LEVEL, OBSTACLES, PLATFORM_H } from "../game/actions";
+import { buildTerrain, platformsFrom } from "../game/terrain";
+import type { Action, Biome, DailyMap, ObstacleKind, Slot } from "../game/types";
 import { CHUNKS, LENGTH_BY_DIFFICULTY, type Chunk } from "./chunks";
 import { assignSkins } from "./skins";
 import { poolFor, TRICKY } from "./words";
@@ -50,11 +51,12 @@ export function generateDailyMap(date: string): DailyMap {
   const lastSpec = ACTIONS[last.action];
   const endT = Math.max(last.t2 + last.actionDur, last.hitT + lastSpec.crashDur) + RUN_TAIL_GAME;
 
-  const platforms = platformsFor(slots, endT);
+  const terrain = buildTerrain(slots, RUN_SPEED * endT);
+  const platforms = platformsFrom(terrain);
   // Own stream, so adding skins never changes which words a day gets.
   assignSkins(createRng(`typo:${date}:skins`), slots, platforms);
 
-  return { date, day: dayNumber(date), biome, slots, platforms, endT };
+  return { date, day: dayNumber(date), biome, slots, terrain, platforms, endT };
 }
 
 /**
@@ -80,17 +82,20 @@ function planSlots(rng: Rng, biome: Biome): SlotPlan[] {
   const plans: SlotPlan[] = [];
   let prevChunk: Chunk | undefined;
 
+  let level = 0; // 0 = street, 1 = rooftop…
   const regular = WORDS_PER_RUN - 1; // the finale is the last word
   while (plans.length < regular) {
     const progress = plans.length / regular;
     const want = progress < 0.25 ? 1 : progress < 0.6 ? 2 : 3;
     // Only chunks that fit exactly into the words left, so every run has the same count.
-    const fits = chunks.filter((c) => c.slots.length <= regular - plans.length);
+    // ...and that connect at the current level (pieces join like dominoes).
+    const fits = chunks.filter((c) => c.slots.length <= regular - plans.length && levelAfter(c, level) !== null);
     let options = fits.filter((c) => c.difficulty === want && c !== prevChunk);
     if (options.length === 0) options = fits.filter((c) => c.difficulty <= want);
     if (options.length === 0) options = fits;
     const chunk = rng.pick(options);
     prevChunk = chunk;
+    level = levelAfter(chunk, level)!;
 
     for (const cs of chunk.slots) {
       const obstacle = rng.pick(cs.obstacles);
@@ -101,7 +106,8 @@ function planSlots(rng: Rng, biome: Biome): SlotPlan[] {
   }
 
   // Finale: one tricky, longer synonym of the finale obstacle's action.
-  const finaleAction = rng.pick(Object.keys(FINALE_OBSTACLE) as Action[]);
+  const finales = (Object.keys(FINALE_OBSTACLE) as Action[]).filter((a) => fitsLevel(level + ACTIONS[a].rise));
+  const finaleAction = rng.pick(finales);
   plans.push({
     obstacle: FINALE_OBSTACLE[finaleAction]!,
     action: finaleAction,
@@ -110,6 +116,18 @@ function planSlots(rng: Rng, biome: Biome): SlotPlan[] {
     lead: 0.6,
   });
   return plans;
+}
+
+const fitsLevel = (level: number) => level >= 0 && level <= MAX_LEVEL;
+
+/** The level a chunk ends on if started at `level`, or null if it would leave the course. */
+function levelAfter(chunk: Chunk, level: number): number | null {
+  for (const cs of chunk.slots) {
+    // every obstacle choice in a slot must have the same rise
+    level += ACTIONS[OBSTACLES[cs.obstacles[0]].action].rise;
+    if (!fitsLevel(level)) return null;
+  }
+  return level;
 }
 
 function pickWord(rng: Rng, pool: string[], [min, max]: [number, number], used: Set<string>): string {
@@ -132,7 +150,7 @@ function timeSlots(plans: SlotPlan[]): Slot[] {
     const windowReal = windowRealFor(p.word);
     const t2 = prevEnd + MIN_SLOT_GAP_GAME + SLOWMO_RAMP_GAME + WINDOW_GAME_GAP + p.lead;
     const hitT = t2 + spec.contact * spec.duration;
-    const toElev = p.action === "climb" ? elev + PLATFORM_H : p.action === "drop" ? elev - PLATFORM_H : elev;
+    const toElev = elev + spec.rise * PLATFORM_H;
     slots.push({
       index,
       word: p.word,
@@ -155,18 +173,4 @@ function timeSlots(plans: SlotPlan[]): Slot[] {
   });
 
   return slots;
-}
-
-function platformsFor(slots: Slot[], endT: number): Platform[] {
-  const platforms: Platform[] = [];
-  let open: Slot | undefined;
-  for (const s of slots) {
-    if (s.action === "climb") open = s;
-    if (s.action === "drop" && open) {
-      platforms.push({ x0: open.x, x1: s.x, h: PLATFORM_H, skins: [] });
-      open = undefined;
-    }
-  }
-  if (open) platforms.push({ x0: open.x, x1: RUN_SPEED * endT + 2000, h: PLATFORM_H, skins: [] });
-  return platforms;
 }
