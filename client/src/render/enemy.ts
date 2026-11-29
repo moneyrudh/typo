@@ -85,8 +85,6 @@ const P_BLOCKED = lerpPose(P_SLASH, P_REEL, 0.55);
 const P_TUCK = full(TUCK);
 const P_LAND = full(LAND);
 const P_OPEN = full(OPEN);
-const P_FALLEN = full({ ...OPEN, ...FALLEN });
-const P_KICK = full({ ...OPEN, ...KICK });
 
 const easeOut = (u: number) => 1 - (1 - u) * (1 - u);
 
@@ -171,7 +169,9 @@ export class Enemy {
       return { pose: lerpPose(P_WINDUP, P_SLASH, smoothstep(u)), fwd: STEP * easeOut(u), lift: 0, visible: true };
     }
 
-    // reaction, then a backflip to land open for the strike
+    // reaction, then away to where the strike happens: knocked off balance by a deflect or a
+    // block, it backflips and lands open; if its cut landed (a missed parry) it isn't hurt at
+    // all, it just hops back, calm, and waits on guard
     const flip0 = P.hitT + 0.26;
     const flip1 = S.t1 - 0.12;
     const hit = rp.state === "missed";
@@ -181,6 +181,17 @@ export class Enemy {
       const u = (t - P.hitT) / (flip0 - P.hitT);
       const pose = lerpPose(P_SLASH, reacted, smoothstep(u / 0.4));
       return { pose, fwd: STEP - push * easeOut(clamp(u / 0.6, 0, 1)), lift: 0, visible: true };
+    }
+    if (t < flip1 && hit) {
+      // two quick, low hops backwards, staying upright with the blade ready
+      const u = (t - flip0) / (flip1 - flip0);
+      const h = (u * 2) % 1;
+      const pose = lerpPose(P_FOLLOW, P_STANCE, smoothstep(u / 0.2));
+      const crouch = 1 - Math.sin(Math.PI * h);
+      pose.nKnee -= 0.5 * crouch;
+      pose.fKnee -= 0.5 * crouch;
+      const lift = 26 * 4 * h * (1 - h);
+      return { pose, fwd: 0, x: lerp(x0 - STEP, x1, 1 - (1 - u) ** 2.4), lift, visible: true };
     }
     if (t < flip1) {
       const u = (t - flip0) / (flip1 - flip0);
@@ -194,9 +205,10 @@ export class Enemy {
       return { pose, fwd: 0, x: lerp(from, x1, 1 - (1 - u) ** 2.4), lift, visible: true };
     }
 
-    // open for the strike
+    // open for the strike (or, unhurt, on guard)
     const settle = smoothstep((t - flip1) / 0.3);
-    const open = lerpPose(P_LAND, P_OPEN, settle);
+    const guard = hit ? P_STANCE : P_OPEN;
+    const open = hit ? { ...P_STANCE } : lerpPose(P_LAND, P_OPEN, settle);
     if (t < S.hitT || (rs.state !== "done" && rs.state !== "missed")) {
       open.spine += Math.sin(t * 4) * 0.05 * settle;
       open.head += Math.sin(t * 3 + 1) * 0.08 * settle;
@@ -207,8 +219,8 @@ export class Enemy {
       // already cut: a beat of stillness, then it drops and vanishes in ink
       const since = t - S.hitT;
       const fall = smoothstep((since - 0.14) / 0.3);
-      const pose = lerpPose(P_OPEN, P_FALLEN, fall);
-      pose.y = lerp(P_OPEN.y, 16, fall);
+      const pose = lerpPose(guard, { ...guard, ...FALLEN }, fall);
+      pose.y = lerp(guard.y, 16, fall);
       if (since > 0.72) {
         this.once("gone", () => {
           fx.effects.ink(x1 - 20, S.elev + 14, 12, 2);
@@ -227,8 +239,8 @@ export class Enemy {
         fx.effects.smoke(x1, S.elev);
         fx.effects.text(x1, S.elev + 120, "POOF!");
       });
-      return { pose: P_OPEN, fwd: 0, x: x1, lift: 0, visible: false };
+      return { pose: guard, fwd: 0, x: x1, lift: 0, visible: false };
     }
-    return { pose: lerpPose(P_OPEN, P_KICK, kick), fwd: 0, x: x1 - 16 * kick, lift: 0, visible: true };
+    return { pose: lerpPose(guard, { ...guard, ...KICK }, kick), fwd: 0, x: x1 - 16 * kick, lift: 0, visible: true };
   }
 }

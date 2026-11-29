@@ -289,6 +289,7 @@ async function main() {
   function showResults(view: ResultsView) {
     open(resultsHtml(view), "results");
     bindRunGrid(overlay.querySelector(".run-grid")!, view.map, view.r.outcomes);
+    moreCue();
 
     if (view.kind === "practice") {
       overlay.querySelector("#back-btn")!.addEventListener("click", () => wipe(() => (idle(), home())));
@@ -320,6 +321,16 @@ async function main() {
     };
     tick();
     countdownTimer = window.setInterval(tick, 1000);
+  }
+
+  /** A "more ↓" cue while the results dock has more below the fold; tap it to scroll down. */
+  function moreCue() {
+    const dock = overlay.querySelector<HTMLElement>(".dock")!;
+    const cue = overlay.querySelector<HTMLButtonElement>("#more-btn")!;
+    const update = () => cue.classList.toggle("show", dock.scrollHeight - dock.scrollTop - dock.clientHeight > 8);
+    dock.addEventListener("scroll", update, { passive: true });
+    cue.addEventListener("click", () => dock.scrollBy({ top: dock.clientHeight * 0.8, behavior: "smooth" }));
+    update();
   }
 
   /** An ink wipe across the frame, for jumps too far to pan (practice → today's run). */

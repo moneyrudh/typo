@@ -35,6 +35,20 @@ export class World {
   readonly ends: WorldEnds;
   private facades: CanvasTexture[];
 
+  /** Free the stretch: its meshes, and the facade textures it painted for itself. */
+  dispose() {
+    this.group.parent?.remove(this.group);
+    this.group.traverse((o) => {
+      if (!(o instanceof Mesh || o instanceof InstancedMesh)) return;
+      o.geometry.dispose();
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        (m as { map?: { dispose(): void } }).map?.dispose();
+        m.dispose();
+      }
+    });
+    for (const f of this.facades) f.dispose();
+  }
+
   /** A stretch of city over [xMin, xMax]; `from` continues the layers of the stretch before. */
   constructor(
     private readonly pal: Palette,

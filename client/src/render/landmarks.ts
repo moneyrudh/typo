@@ -170,12 +170,12 @@ export function makeBoard(pal: Palette): { group: Group; paint(p: BoardPaint): v
 
 /** A street sign on a post; the DOM label sits on the plank (see SIGN_PLANK_Y). */
 export const SIGN_PLANK_Y = 108;
-export function makeSignpost(pal: Palette, z = -60): Group {
+export function makeSignpost(pal: Palette, width = 96, z = -60): Group {
   const g = new Group();
   const post = inked(new CylinderGeometry(3.2, 3.2, SIGN_PLANK_Y + 14, 8), toon(pal.metalDark), 1.4, pal.ink);
   post.position.set(0, (SIGN_PLANK_Y + 14) / 2, z);
   g.add(post);
-  const plank = inked(new RoundedBoxGeometry(96, 36, 6, 2, 3), toon(pal.paper), 2, pal.ink);
+  const plank = inked(new RoundedBoxGeometry(width, 36, 6, 2, 3), toon(pal.paper), 2, pal.ink);
   plank.position.set(0, SIGN_PLANK_Y, z + 4);
   g.add(plank);
   return g;

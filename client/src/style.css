@@ -1010,3 +1010,39 @@ body {
   inset: 0;
   pointer-events: none;
 }
+
+/* there's more in the dock below the fold */
+/* bottom left, the free half of the row beside SHARE */
+.more {
+  position: absolute;
+  left: max(24px, calc(50% - 165px));
+  bottom: calc(14px + var(--safe-bottom));
+  transform: translateY(8px);
+  padding: 4px 14px;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--spot-a);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-family: var(--ui);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.2s,
+    transform 0.2s,
+    visibility 0.2s;
+}
+.more.show {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  animation: nudge 1.4s ease-in-out 0.8s infinite;
+}
+@keyframes nudge {
+  50% {
+    transform: translateY(3px);
+  }
+}

@@ -71,7 +71,7 @@ const HOP_UP_DUR = 0.75; // real seconds hopping up onto the scoreboard
 /** Where the run-out stops, past the timeline's end (decelerating from run speed). */
 const STOP_RUN = (RUN_SPEED * SLOW_DUR) / 2;
 const MODES_SIGN_X = -305;
-const BOARD_SIGN_DX = 215;
+const BOARD_SIGN_DX = 232;
 const WORLD_LEFT = -1750; // the city starts here, left of the modes district
 const WORLD_TAIL = 900; // and runs on this far past a course's scoreboard
 
@@ -136,7 +136,8 @@ class Course {
     this.board = makeBoard(pal);
     this.board.group.position.x = this.boardX;
     this.root.add(this.board.group);
-    const sign = makeSignpost(pal);
+    // wide enough for "practice →"
+    const sign = makeSignpost(pal, 138);
     sign.position.x = this.boardX + BOARD_SIGN_DX;
     this.root.add(sign);
   }
@@ -156,7 +157,7 @@ class Course {
 
   dispose() {
     disposeTree(this.root);
-    disposeTree(this.world.group);
+    this.world.dispose();
   }
 }
 
@@ -387,6 +388,16 @@ export class Scene {
     return { x, y };
   }
 
+  /**
+   * Free the course we came from once it's well out of sight behind the camera (its city
+   * reaches a long way right in the far layers, so this waits until they're gone too).
+   */
+  private dropPassed(camX: number) {
+    if (this.courses.length < 2) return;
+    const prev = this.courses[0];
+    if (camX > prev.world.ends.sky + 1200) this.courses.shift()!.dispose();
+  }
+
   // ---------- events from the session ----------
 
   onCrash(slot: Slot) {
@@ -598,6 +609,7 @@ export class Scene {
     const amp = this.shake * 22;
     const camX = anchorX + this.camOffset + RUNNER_LEAD;
     this.camX = camX;
+    this.dropPassed(camX);
     // punch-in towards the action, easing back out
     this.punchIn = Math.max(0, this.punchIn - realDt * 2.2);
     const dist = CAM_DIST * (1 - 0.14 * smoothstep(this.punchIn));
@@ -635,9 +647,15 @@ export class Scene {
   }
 }
 
+/**
+ * Remove a tree and free what it owns on the GPU: geometry, and materials made for it.
+ * Textures are left alone; most are shared (skins, palettes) and freed with their owner.
+ */
 function disposeTree(root: Object3D) {
   root.parent?.remove(root);
   root.traverse((o) => {
-    if (o instanceof Mesh) o.geometry.dispose();
+    if (!(o instanceof Mesh)) return;
+    o.geometry.dispose();
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
   });
 }

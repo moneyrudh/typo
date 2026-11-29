@@ -114,7 +114,8 @@ export function resultsHtml({ map, r, kind, stats }: ResultsView): string {
       <div class="peel">${runGridHtml(map, r.outcomes)}</div>
       <div class="result-actions ${kind} peel">${actions}</div>
       ${daily}
-    </div>`;
+    </div>
+    <button class="more" id="more-btn" aria-label="more below">more ↓</button>`;
 }
 
 export function formatCountdown(ms: number): string {
