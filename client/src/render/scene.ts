@@ -54,6 +54,8 @@ export class Scene {
   private fired = new Set<string>();
   private prev?: Motion;
   private trailT = 0;
+  private trailFoot = false;
+  private footPos = new Vector3();
   private fx!: FxCtx;
 
   private constructor(private readonly riso: RisoRenderer) {
@@ -187,7 +189,8 @@ export class Scene {
       this.trailT += gameDt;
       if (this.trailT > trail.every) {
         this.trailT = 0;
-        trail.fire(this.fx, m.slot, px);
+        this.trailFoot = !this.trailFoot;
+        trail.fire(this.fx, m.slot, px, this.rig.footAnchor(this.footPos, this.trailFoot));
       }
     }
     this.prev = m;

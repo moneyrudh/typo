@@ -236,6 +236,12 @@ export class Rig {
     this.armF.root.rotation.x = 0.14;
   }
 
+  /** World position of a foot's sole (call after apply). */
+  footAnchor(out: Vector3, near: boolean): Vector3 {
+    this.root.updateMatrixWorld(true);
+    return (near ? this.legN : this.legF).end.localToWorld(out.set(4.5, -DIM.ANKLE, 0));
+  }
+
   /** World position where a scarf tail leaves the neck (call after apply). */
   scarfAnchor(out: Vector3, side: number): Vector3 {
     this.root.updateMatrixWorld(true);

@@ -123,22 +123,26 @@ const DROP = track([
   [1, { spine: 0.3, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, fSh: -0.3 }],
 ]);
 
-// Rooftop gap leap, Olympic long-jump style: a lowered penultimate step, an upright
-// take-off right at the near edge with the free knee driving up (p = 0.24), a long
-// "hang" in the air over the wide gap
-// with the arms high and the back arched, then a jackknife: arms sweep down, legs swing
-// out in front, heels touch down and the runner rolls forward onto their feet.
+// Rooftop gap leap, inspired by the long jump: a lowered penultimate step, an upright
+// take-off right at the near edge with the free knee driving up (p = 0.24), a "hang" with
+// the arms high over the wide gap, a hitch-kick, then the lead leg reaches out, lands,
+// absorbs and the runner strides straight on (no sit-down landing: they keep running).
 // The flight arc itself is added in shape().
 const LEAP = track([
   [0, { y: 42, spine: 0.3 }],
   [0.12, { y: 38, spine: 0.34, nHip: 0.9, nKnee: -0.6, fHip: -0.5, fKnee: -0.9, nSh: -0.6, nEl: 1.2, fSh: 1.0, fEl: 1.0 }],
   [0.24, { y: 46, spine: 0.12, chest: -0.05, head: -0.1, nHip: -0.55, nKnee: -0.05, nAnkle: -0.55, fHip: 1.65, fKnee: -1.8, fAnkle: 0.2, nSh: 2.5, nEl: 0.5, fSh: -0.9, fEl: 0.9 }],
   [0.38, { spine: -0.05, chest: -0.2, head: 0.05, nHip: -0.25, nKnee: -1.1, nAnkle: 0, fHip: 0.1, fKnee: -1.3, nSh: 2.9, nEl: 0.25, fSh: 2.7, fEl: 0.3 }],
-  [0.55, { spine: 0.45, chest: 0.1, head: -0.2, nHip: 1.3, nKnee: -0.6, fHip: 1.2, fKnee: -0.7, nSh: 1.6, nEl: 0.4, fSh: 1.5, fEl: 0.4 }],
-  [0.68, { spine: 0.85, chest: 0.15, head: -0.4, nHip: 1.85, nKnee: -0.1, nAnkle: 0.3, fHip: 1.8, fKnee: -0.15, fAnkle: 0.3, nSh: 0.9, nEl: 0.2, fSh: 0.8, fEl: 0.2 }],
-  [0.78, { y: 22, spine: 1.0, chest: 0.2, head: -0.45, nHip: 1.9, nKnee: -1.2, nAnkle: 0.2, fHip: 1.8, fKnee: -1.3, nSh: 1.4, nEl: 0.3, fSh: 1.3, fEl: 0.3 }],
-  [0.88, { y: 28, spine: 0.95, chest: 0.1, head: -0.4, nHip: 1.4, nKnee: -2.2, nAnkle: 0, fHip: 1.1, fKnee: -2.2, fAnkle: 0, nSh: 0.5, nEl: 0.8, fSh: 0.7, fEl: 0.8 }],
-  [1, { y: 42, spine: 0.3, chest: 0, head: -0.2, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, nEl: 1.3, fSh: -0.2, fEl: 1.3 }],
+  // hitch-kick: legs cycle through the air, arms come down
+  [0.54, { spine: 0.25, chest: 0.05, head: -0.15, nHip: 1.2, nKnee: -1.6, fHip: -0.2, fKnee: -0.8, nSh: 0.8, nEl: 0.8, fSh: 2.0, fEl: 0.5 }],
+  // reach the lead leg out for the landing
+  [0.68, { spine: 0.45, head: -0.2, nHip: 1.3, nKnee: -0.5, nAnkle: 0.2, fHip: 0.3, fKnee: -1.4, nSh: -0.3, nEl: 1.0, fSh: 1.4, fEl: 0.8 }],
+  // touch down on the lead foot and absorb, trailing leg already swinging through
+  [0.78, { y: 36, spine: 0.6, head: -0.25, nHip: 0.9, nKnee: -0.9, nAnkle: 0.1, fHip: -0.1, fKnee: -1.6, nSh: -0.5, nEl: 1.1, fSh: 1.2, fEl: 0.9 }],
+  [0.87, { y: 34, spine: 0.55, nHip: 0.2, nKnee: -0.8, nAnkle: -0.2, fHip: 1.0, fKnee: -1.7, fAnkle: 0.1, nSh: 0.8, nEl: 1.2, fSh: -0.4, fEl: 1.1 }],
+  // and straight into the next stride
+  [0.95, { y: 40, spine: 0.4, head: -0.2, nHip: -0.4, nKnee: -0.5, nAnkle: -0.3, fHip: 1.0, fKnee: -1.0, nSh: 0.9, fSh: -0.6 }],
+  [1, { y: 42, spine: 0.3, chest: 0, head: -0.2, nHip: -0.5, nKnee: -0.4, nAnkle: -0.3, fHip: 0.9, fKnee: -1.2, nSh: 0.8, nEl: 1.3, fSh: -0.5, fEl: 1.3 }],
 ]);
 
 // Wall run: kick off the edge towards the wall behind the gap, run along it tilted over

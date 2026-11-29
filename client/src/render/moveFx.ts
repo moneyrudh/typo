@@ -1,3 +1,4 @@
+import type { Vector3 } from "three";
 import type { Action, Slot } from "../game/types";
 import type { Effects } from "./effects";
 
@@ -14,8 +15,11 @@ export type Beat = { p: number; fire(fx: FxCtx, s: Slot, x: number, y: number): 
 type MoveFx = {
   beats?: Beat[];
   crashBeats?: Beat[];
-  /** Dust kicked up every `every` game-seconds between p0 and p1 of the move. */
-  trail?: { p0: number; p1: number; every: number; fire(fx: FxCtx, s: Slot, x: number): void };
+  /**
+   * Fired every `every` game-seconds between p0 and p1 of the move, alternating feet.
+   * `x` is the runner; `foot` is the sole of the foot whose turn it is.
+   */
+  trail?: { p0: number; p1: number; every: number; fire(fx: FxCtx, s: Slot, x: number, foot: Vector3): void };
   /** Crash impact when the obstacle has no mesh (otherwise the mesh shatters). */
   impact?(fx: FxCtx, s: Slot): void;
 };
@@ -79,8 +83,8 @@ export const MOVE_FX: Record<Action, MoveFx> = {
   },
   wallrun: {
     beats: [{ p: 0.88, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 6, 1) }],
-    // scuffs off the wall as the feet hit it
-    trail: { p0: 0.26, p1: 0.72, every: 0.07, fire: (fx, s, x) => fx.effects.dust(x - 8, s.elev + 30, 1, 0.4) },
+    // scuffs on the wall where each foot strikes, following the runner up and down
+    trail: { p0: 0.26, p1: 0.74, every: 0.09, fire: (fx, _s, _x, foot) => fx.effects.scuff(foot.x, foot.y, foot.z - 4) },
     crashBeats: gapCrashBeats,
   },
 };

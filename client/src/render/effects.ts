@@ -90,6 +90,25 @@ export class Effects {
     }
   }
 
+  /** Scuffs where a foot strikes a wall: little puffs at the foot, kicking off the wall. */
+  scuff(x: number, y: number, z: number) {
+    const { rng, pal } = this;
+    for (let i = 0; i < 2; i++) {
+      const m = this.puff(x + (rng.next() - 0.5) * 6, y + (rng.next() - 0.5) * 6, z, 3 + rng.next() * 3, rng.next() < 0.5 ? pal.paper : pal.paperDark);
+      this.add(m, {
+        vx: -30 - rng.next() * 40,
+        vy: -10 + rng.next() * 20,
+        vz: 30 + rng.next() * 30, // out from the wall, towards the camera
+        spin: 0,
+        gravity: -60,
+        grow: 1.1,
+        floor: -1e9,
+        maxLife: 0.3 + rng.next() * 0.2,
+        kind: "puff",
+      });
+    }
+  }
+
   /** A big cartoon cloud, e.g. to hide a scramble. */
   cloud(x: number, y: number, size = 1) {
     const { rng, pal } = this;
