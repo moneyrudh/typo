@@ -25,8 +25,8 @@ export const ACTIONS: Record<Action, ActionSpec> = {
   // gap moves reach the near edge (take-off) at `contact`; a miss catches the far ledge
   leap: { duration: 1.1, contact: 0.24, crashDur: 0.95, rise: 0 },
   wallrun: { duration: 1.1, contact: 0.2, crashDur: 1.05, rise: 0 },
-  flip: { duration: 0.8, contact: 0.5, crashDur: 0.6, rise: 0 },
-  flipoff: { duration: 0.85, contact: 0.12, crashDur: 0.8, rise: -1 },
+  flip: { duration: 1.05, contact: 0.5, crashDur: 0.6, rise: 0 },
+  flipoff: { duration: 1.1, contact: 0.12, crashDur: 0.8, rise: -1 },
   // combat: `contact` is when blade meets blade (parry) or the cut lands (strike)
   parry: { duration: 0.8, contact: 0.3, crashDur: 0.85, rise: 0 },
   strike: { duration: 0.95, contact: 0.3, crashDur: 0.9, rise: 0 },

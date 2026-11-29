@@ -430,10 +430,11 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
     track: FLIPOFF,
     crash: FACEPLANT,
     shape(pose, p, { dElev }) {
-      // hop up off the edge, then fall to the level below while turning over
+      // a real jump off the edge: up to an apex FLIPOFF_APEX above the take-off, then a
+      // ballistic fall to the level below (the turn happens around the apex)
       if (p >= 0.18 && p < 0.62) {
         const f = (p - 0.18) / 0.44;
-        pose.y = lerp(44, dElev + 40, f * f) + 40 * Math.sin(Math.PI * Math.min(1, f * 1.6));
+        pose.y = 44 + ballistic(f, dElev - 4, FLIPOFF_APEX);
       } else if (p >= 0.62) {
         pose.y = dElev + (p < 0.68 ? lerp(40, 24, smoothstep((p - 0.62) / 0.06)) : lerp(24, 42, smoothstep((p - 0.68) / 0.32)));
       }
@@ -457,6 +458,20 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
     },
   },
 };
+
+const FLIPOFF_APEX = 55;
+
+/**
+ * Height over a jump that peaks `apex` above the start and ends `drop` from it (drop < 0
+ * for a lower landing), at flight fraction f: y = a·f − b·f² with a − b = drop and apex
+ * a²/4b, i.e. the parabola of a body under gravity.
+ */
+function ballistic(f: number, drop: number, apex: number): number {
+  const k = 2 * apex - drop;
+  const b = k + Math.sqrt(k * k - drop * drop);
+  const a = b + drop;
+  return a * f - b * f * f;
+}
 
 /** Missed a drop: tumble off the edge and land flat, then get up. */
 function tumbleOff(pose: Pose, p: number, { dElev }: MoveCtx) {

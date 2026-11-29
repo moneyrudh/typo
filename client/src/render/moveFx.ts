@@ -1,4 +1,5 @@
 import type { Vector3 } from "three";
+import { RUN_SPEED } from "../config";
 import type { SlotRun } from "../game/session";
 import type { Action, Slot } from "../game/types";
 import { STRIKE_HIDDEN, STRIKE_LAND } from "./character/anim";
@@ -128,7 +129,8 @@ export const MOVE_FX: Record<Action, MoveFx> = {
   },
   flip: {
     beats: [
-      { p: 0.24, fire: (fx, s) => fx.effects.dust(s.x - 70, s.elev, 3, 0.6) },
+      // take-off: the runner's timeline position at p 0.24, before the obstacle
+      { p: 0.24, fire: (fx, s) => fx.effects.dust(s.x - RUN_SPEED * s.actionDur * 0.26, s.elev, 3, 0.6) },
       { p: 0.84, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 6, 1) },
     ],
     crashBeats: defaultCrash,
