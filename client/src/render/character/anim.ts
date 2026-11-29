@@ -123,6 +123,32 @@ const DROP = track([
   [1, { spine: 0.3, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, fSh: -0.3 }],
 ]);
 
+// Rooftop gap leap: gather, drive off the edge, hitch-kick through the air, land in a
+// crouch and run on. The arc height is added in shape(); take-off is at p = 0.3.
+const LEAP = track([
+  [0, { y: 42, spine: 0.3 }],
+  [0.2, { y: 40, spine: 0.42, nHip: -0.3, nKnee: -0.5, fHip: 1.0, fKnee: -1.4, nSh: 1.2, nEl: 0.8, fSh: -0.6, fEl: 1.0 }],
+  [0.3, { y: 44, spine: 0.35, nHip: -0.6, nKnee: -0.1, nAnkle: -0.6, fHip: 1.5, fKnee: -1.2, nSh: 2.2, nEl: 0.5, fSh: -0.9, fEl: 0.8, head: -0.3 }],
+  [0.45, { spine: 0.2, nHip: 0.9, nKnee: -1.6, nAnkle: 0, fHip: -0.3, fKnee: -0.9, nSh: -0.4, nEl: 1.0, fSh: 2.0, fEl: 0.5, head: -0.2 }],
+  [0.6, { spine: 0.35, nHip: -0.2, nKnee: -1.0, fHip: 1.2, fKnee: -1.5, nSh: 2.0, nEl: 0.5, fSh: -0.3, fEl: 1.0 }],
+  [0.72, { spine: 0.45, nHip: 1.3, nKnee: -0.5, fHip: 1.1, fKnee: -0.7, nSh: 1.0, fSh: 1.0, head: -0.3 }],
+  [0.8, { y: 30, spine: 0.9, nHip: 1.3, nKnee: -2.0, fHip: 0.9, fKnee: -2.1, nSh: 0.4, fSh: 0.6, head: -0.5 }],
+  [1, { y: 42, spine: 0.3, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, fSh: -0.2, head: -0.2 }],
+]);
+
+// Wall run: kick off the edge towards the wall behind the gap, run along it tilted over
+// (legs from the run cycle, see shape()), push off and land on the far roof.
+const WALLRUN = track([
+  [0, { y: 42, spine: 0.3 }],
+  [0.14, { y: 40, spine: 0.4, nSh: 1.0, fSh: -0.5 }],
+  [0.22, { y: 50, roll: 0.35, spine: 0.3, nHip: -0.5, nKnee: -0.2, fHip: 1.3, fKnee: -1.4, nSh: 1.8, fSh: -0.8, head: -0.3 }],
+  [0.3, { y: 64, roll: 0.78, spine: 0.25, nSh: 0.9, fSh: 1.6, nEl: 0.9, fEl: 0.6, head: -0.25 }],
+  [0.7, { y: 62, roll: 0.78, spine: 0.3 }],
+  [0.8, { y: 58, roll: 0.3, spine: 0.4, nHip: -0.6, nKnee: -0.3, fHip: 1.4, fKnee: -1.2, nSh: 2.4, fSh: 2.0, nEl: 0.4, fEl: 0.4 }],
+  [0.89, { y: 30, roll: 0, spine: 0.9, nHip: 1.3, nKnee: -2.0, fHip: 0.9, fKnee: -2.1, nSh: 0.4, fSh: 0.6, head: -0.5 }],
+  [1, { y: 42, spine: 0.3, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, fSh: -0.2, head: -0.2 }],
+]);
+
 // ---------- crash tracks ----------
 
 const TRIP_ROLL = track([
@@ -155,6 +181,25 @@ const SPLAT = track([
   [1, { x: 130, y: PLATFORM_H + 42, spine: 0.3, head: -0.2 }],
 ]);
 
+// Missed a gap: run off the edge, flail, slam into the far wall and catch the ledge by the
+// fingertips, dangle, haul up and mantle. x is relative to the far wall (see catchWallRel);
+// the first segment's x is set in shape() since it depends on the gap's width.
+const CATCH_AT = 0.3;
+const LEDGE_CATCH = track([
+  [0, { x: -100, y: 42, spine: 0.3 }],
+  [0.12, { x: -60, y: 26, pitch: 0.2, spine: 0.1, head: 0.2, nHip: 0.8, nKnee: -1.6, fHip: -0.4, fKnee: -0.6, nSh: 2.6, fSh: 2.2, nEl: 0.6, fEl: 0.8 }],
+  [CATCH_AT, { x: -15, y: -40, pitch: 0, spine: 0.05, head: 0.3, nHip: 0.3, nKnee: -0.5, fHip: 0.1, fKnee: -0.3, nSh: 2.9, fSh: 2.8, nEl: 0.2, fEl: 0.2 }],
+  [0.4, { x: -13, y: -44, nHip: 0.6, nKnee: -0.9, fHip: -0.3, fKnee: -0.4 }],
+  [0.5, { x: -14, y: -42, nHip: -0.1, nKnee: -0.4, fHip: 0.5, fKnee: -0.9 }],
+  [0.62, { x: -10, y: -14, spine: 0.5, chest: 0.2, head: -0.2, nHip: 1.4, nKnee: -2.0, fHip: 0.6, fKnee: -1.2 }],
+  [0.74, { x: 6, y: 12, spine: 1.0, chest: 0.1, nHip: 1.5, nKnee: -2.4, fHip: -0.2, fKnee: -1.2, head: -0.2 }],
+  [0.86, { x: 28, y: 38, spine: 0.45, chest: 0, nHip: 0.2, nKnee: -0.6, fHip: 1.0, fKnee: -1.6, nSh: 0.6, fSh: -0.4, nEl: 1.3, fEl: 1.3, head: -0.1 }],
+  [1, { x: 80, y: 42, spine: 0.3, nHip: -0.2, nKnee: -1.0, fHip: 0.6, fKnee: -1.0, nSh: -0.3, fSh: 0.4, head: -0.2 }],
+]);
+/** Far wall of a gap relative to the runner's timeline position during a gap crash. */
+const catchWallRel = (slot: Slot, p: number) =>
+  (OBSTACLES[slot.obstacle].span ?? 0) - RUN_SPEED * ACTIONS[slot.action].crashDur * p;
+
 const FACEPLANT = track([
   [0, { y: 42, pitch: 0.4, spine: 0.4, nSh: 1.8, fSh: 1.6, nEl: 0.4, fEl: 0.5 }],
   [0.2, { pitch: 1.0, nSh: 2.6, fSh: 2.2, nHip: -0.3, fHip: 0.3, nKnee: -0.6, fKnee: -0.4, head: 0.3 }],
@@ -174,6 +219,8 @@ type MoveCtx = {
   dElev: number;
   /** Obstacle contact point relative to the runner's timeline position. */
   rel: number;
+  /** Run-cycle phase, for moves that keep running (along a wall). */
+  phase: number;
 };
 
 /**
@@ -186,9 +233,9 @@ type MoveAnim = {
   track: Track;
   crash: Track;
   shape?(pose: Pose, p: number, c: MoveCtx, ik: IKSet): void;
-  crashShape?(pose: Pose, p: number, c: MoveCtx): void;
-  exitX?: number;
-  crashExitX?: number;
+  crashShape?(pose: Pose, p: number, c: MoveCtx, ik: IKSet): void;
+  exitX?(slot: Slot): number;
+  crashExitX?(slot: Slot): number;
 };
 
 /** Window weight: rises over [a, a+ai], falls over [b, b+bo]. */
@@ -225,8 +272,8 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
   climb: {
     track: CLIMB,
     crash: SPLAT,
-    exitX: climbWallRel(1),
-    crashExitX: -SPLAT_WALL_SPEED,
+    exitX: () => climbWallRel(1),
+    crashExitX: () => -SPLAT_WALL_SPEED,
     shape(pose, p, c, ik) {
       const wall = climbWallRel(p);
       pose.x += wall;
@@ -265,7 +312,50 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
       else pose.y = dElev + lerp(8, 42, smoothstep((p - 0.6) / 0.4));
     },
   },
+  leap: {
+    track: LEAP,
+    crash: LEDGE_CATCH,
+    crashExitX: (slot) => catchWallRel(slot, 1),
+    shape(pose, p) {
+      // flight arc from take-off at the near edge to touchdown past the far one
+      const q = clamp((p - 0.3) / 0.48, 0, 1);
+      pose.y += 46 * 4 * q * (1 - q);
+    },
+    crashShape: gapCrash,
+  },
+  wallrun: {
+    track: WALLRUN,
+    crash: LEDGE_CATCH,
+    crashExitX: (slot) => catchWallRel(slot, 1),
+    shape(pose, p, c) {
+      // legs and arms keep the run cycle going while on the wall
+      const w = hold(p, 0.24, 0.06, 0.72, 0.06);
+      if (w > 0) {
+        const run = runPose(c.phase * 1.3, 0);
+        for (const k of ["nHip", "nKnee", "nAnkle", "fHip", "fKnee", "fAnkle", "nSh", "nEl", "fSh", "fEl"] as const) {
+          pose[k] = lerp(pose[k], run[k], w);
+        }
+      }
+    },
+    crashShape: gapCrash,
+  },
 };
+
+/** Shared miss for gap moves: fall short, catch the far ledge, haul up. */
+function gapCrash(pose: Pose, p: number, c: MoveCtx, ik: IKSet) {
+  const wall = catchWallRel(c.slot, p);
+  const span = c.spec.span ?? 0;
+  if (p < CATCH_AT) {
+    // fly from the near edge (x = -span from the far wall) to the catch
+    const f = p / CATCH_AT;
+    pose.x = lerp(-span, -15, f);
+    pose.y = lerp(42, -40, f * f);
+  }
+  pose.x += wall;
+  const hands = hold(p, CATCH_AT - 0.02, 0.03, 0.66, 0.06);
+  ik.handN = { x: wall + 3, y: 1, w: hands };
+  ik.handF = { x: wall + 1, y: 1, w: hands };
+}
 
 // ---------- evaluation ----------
 
@@ -278,7 +368,9 @@ export type Evaluated = {
 /** How far the runner trails its timeline position at the end of a move. */
 function exitLag(slot: Slot, crashed: boolean): number {
   const a = MOVE_ANIMS[slot.action];
-  return crashed ? a.crash.poses.at(-1)!.x + (a.crashExitX ?? 0) : a.track.poses.at(-1)!.x + (a.exitX ?? 0);
+  return crashed
+    ? a.crash.poses.at(-1)!.x + (a.crashExitX?.(slot) ?? 0)
+    : a.track.poses.at(-1)!.x + (a.exitX?.(slot) ?? 0);
 }
 
 /** Blend weight of an action over the run cycle: quick ease in, ease out at the end. */
@@ -302,14 +394,12 @@ export function evaluate(m: Motion, phase: number, gameT: number): Evaluated {
     spec: OBSTACLES[slot.obstacle],
     dElev: slot.toElev - slot.elev,
     rel: RUN_SPEED * slot.actionDur * (ACTIONS[slot.action].contact - p),
+    phase,
   };
-  if (crashed) {
-    anim.crashShape?.(pose, p, ctx);
-  } else {
-    const ik: IKSet = {};
-    anim.shape?.(pose, p, ctx, ik);
-    pose = applyIK(pose, ik);
-  }
+  const ik: IKSet = {};
+  if (crashed) anim.crashShape?.(pose, p, ctx, ik);
+  else anim.shape?.(pose, p, ctx, ik);
+  pose = applyIK(pose, ik);
 
   // Blend with the run cycle at both ends so moves flow in and out of running.
   const run = runPose(phase, 0);

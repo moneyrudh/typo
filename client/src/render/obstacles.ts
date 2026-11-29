@@ -11,10 +11,10 @@ import {
   type Material,
 } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { OBSTACLES } from "../game/actions";
-import type { ObstacleKind, Platform } from "../game/types";
+import { OBSTACLES, PLATFORM_H } from "../game/actions";
+import type { Ground, ObstacleKind, Platform } from "../game/types";
 import { segmentsFor } from "../content/skins";
-import { inked, toon, type Textures } from "./materials";
+import { canvasTexture, css, inked, speckle, toon, type Textures } from "./materials";
 import type { Palette } from "./palette";
 import type { SkinBook } from "./skins";
 
@@ -190,8 +190,24 @@ export function makeObstacle(kind: ObstacleKind, skin: number, pal: Palette, tex
       }
       return { group: g, debris: [look.slats, look.frame, pal.ink] };
     }
+    case "wallgap": {
+      // the side wall of the next building, standing behind the gap, to run along
+      const span = spec.span!;
+      const top = 230;
+      const base = -PLATFORM_H; // reaches down to the street
+      const wall = inkBox(span + 40, top - base, 60, toon(0xffffff, brickTexture(pal)), ink);
+      wall.position.set(span / 2, (top + base) / 2, -64);
+      g.add(wall);
+      for (const x of [span * 0.25, span * 0.7]) {
+        const pipe = rod(3, top - base, toon(pal.metalDark), ink, 1);
+        pipe.position.set(x, (top + base) / 2, -32);
+        g.add(pipe);
+      }
+      return { group: g, debris: [] };
+    }
     case "ledge":
     case "edge":
+    case "gap":
       return { group: g, debris: [] };
   }
 }
@@ -219,6 +235,57 @@ export function makePlatform(pf: Platform, pal: Palette, tex: Textures, skins: S
       corner.position.set(x, pf.h / 2, depth / 2 - 20 + 1);
       g.add(corner);
     }
+  }
+  return g;
+}
+
+let bricks: ReturnType<typeof canvasTexture> | undefined;
+function brickTexture(pal: Palette) {
+  bricks ??= canvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = css(pal.brick);
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(35,31,43,0.22)";
+    for (let row = 0, y = 0; y < h; row++, y += 16) {
+      ctx.fillRect(0, y, w, 2);
+      for (let x = row % 2 ? 0 : 16; x < w; x += 32) ctx.fillRect(x, y, 2, 16);
+    }
+    // a faded painted ad
+    ctx.fillStyle = "rgba(243,233,214,0.35)";
+    ctx.fillRect(40, 60, 176, 80);
+    speckle(ctx, w, h, css(pal.ink), 0.06);
+  });
+  return bricks;
+}
+
+/** A flight of concrete stairs with a handrail, for each sloped stretch of ground. */
+export function makeStairs(seg: Ground, pal: Palette): Group {
+  const g = new Group();
+  const { ink } = pal;
+  const rise = seg.y1 - seg.y0;
+  const steps = Math.max(3, Math.round(Math.abs(rise) / 12));
+  const run = (seg.x1 - seg.x0) / steps;
+  const stepH = Math.abs(rise) / steps;
+  const concrete = toon(pal.paperDark);
+  const depth = 110;
+  for (let i = 0; i < steps; i++) {
+    // each step is a block from the lower ground up to its tread
+    const up = rise > 0 ? i + 1 : steps - i;
+    const h = Math.min(seg.y0, seg.y1) + up * stepH;
+    const step = inkBox(run, h, depth, concrete, ink, 1.2);
+    step.position.set(seg.x0 + run * (i + 0.5), h / 2, -10);
+    g.add(step);
+  }
+  // handrail along the front edge, following the slope
+  const len = Math.hypot(seg.x1 - seg.x0, rise);
+  const rail = rod(2.2, len, toon(pal.spotA), ink);
+  rail.position.set((seg.x0 + seg.x1) / 2, (seg.y0 + seg.y1) / 2 + 40, depth / 2 - 14);
+  rail.rotation.z = Math.atan2(-(seg.x1 - seg.x0), rise);
+  g.add(rail);
+  for (const t of [0.1, 0.5, 0.9]) {
+    const y = seg.y0 + rise * t;
+    const post = rod(1.8, 40, toon(pal.spotA), ink);
+    post.position.set(seg.x0 + (seg.x1 - seg.x0) * t, y + 20, depth / 2 - 14);
+    g.add(post);
   }
   return g;
 }

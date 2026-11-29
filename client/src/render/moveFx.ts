@@ -20,6 +20,19 @@ type MoveFx = {
   impact?(fx: FxCtx, s: Slot): void;
 };
 
+/** Missed gap: slam into the far wall (dust off the ledge), then a puff on hauling up. */
+const gapCrashBeats: Beat[] = [
+  {
+    p: 0.29,
+    fire: (fx, s, x) => {
+      fx.effects.dust(x + 12, s.elev, 4, 0.6);
+      fx.effects.text(x + 10, s.elev + 80, "WHUMP!");
+      fx.shake(0.25);
+    },
+  },
+  { p: 0.8, fire: (fx, s, x) => fx.effects.dust(x, s.elev, 4, 0.6) },
+];
+
 const defaultCrash: Beat[] = [{ p: 0.4, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 5, 0.9) }];
 
 export const MOVE_FX: Record<Action, MoveFx> = {
@@ -56,5 +69,18 @@ export const MOVE_FX: Record<Action, MoveFx> = {
         },
       },
     ],
+  },
+  leap: {
+    beats: [
+      { p: 0.3, fire: (fx, s) => fx.effects.dust(s.x - 6, s.elev, 3, 0.5) },
+      { p: 0.79, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 6, 1) },
+    ],
+    crashBeats: gapCrashBeats,
+  },
+  wallrun: {
+    beats: [{ p: 0.88, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 6, 1) }],
+    // scuffs off the wall as the feet hit it
+    trail: { p0: 0.26, p1: 0.72, every: 0.07, fire: (fx, s, x) => fx.effects.dust(x - 8, s.elev + 30, 1, 0.4) },
+    crashBeats: gapCrashBeats,
   },
 };

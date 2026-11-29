@@ -22,6 +22,9 @@ export const ACTIONS: Record<Action, ActionSpec> = {
   vault: { duration: 0.64, contact: 0.5, crashDur: 0.6, rise: 0 },
   climb: { duration: 1.0, contact: 0.3, crashDur: 0.95, rise: 1 },
   drop: { duration: 0.75, contact: 0.12, crashDur: 0.8, rise: -1 },
+  // gap moves reach the near edge (take-off) at `contact`; a miss catches the far ledge
+  leap: { duration: 0.8, contact: 0.3, crashDur: 0.95, rise: 0 },
+  wallrun: { duration: 1.1, contact: 0.2, crashDur: 1.05, rise: 0 },
 };
 
 /** Height of one level (a raised platform), in world units. */
@@ -36,6 +39,10 @@ export type ObstacleSpec = {
   height: number;
   /** For overhead obstacles: height of the underside. */
   underside?: number;
+  /** For gaps: how far the ground falls away after the contact point (the near edge). */
+  span?: number;
+  /** Lowest level the obstacle can appear on (gaps only exist between rooftops). */
+  minLevel?: number;
 };
 
 export const OBSTACLES: Record<ObstacleKind, ObstacleSpec> = {
@@ -48,4 +55,6 @@ export const OBSTACLES: Record<ObstacleKind, ObstacleSpec> = {
   bench: { action: "vault", width: 30, height: 44 },
   ledge: { action: "climb", width: 0, height: PLATFORM_H },
   edge: { action: "drop", width: 0, height: PLATFORM_H },
+  gap: { action: "leap", width: 0, height: 0, span: 104, minLevel: 1 },
+  wallgap: { action: "wallrun", width: 0, height: 0, span: 230, minLevel: 1 },
 };

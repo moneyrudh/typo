@@ -27,6 +27,15 @@ export const CORE: Record<Action, string[]> = {
   drop: [
     "drop", "descend", "fall", "plunge", "dive", "sink", "alight", "land", "plop",
   ],
+  // Long running jump across a gap between rooftops.
+  leap: [
+    "leap", "jump", "bound", "spring", "soar", "launch", "clear", "pounce", "hurdle",
+  ],
+  // Run sideways along a wall across a gap.
+  wallrun: [
+    "run", "dash", "sprint", "race", "rush", "bolt", "zoom", "scamper", "streak", "hurtle",
+    "scurry", "careen", "wallrun",
+  ],
 };
 
 /** Longer / trickier synonyms, used once per run on the finale obstacle. */

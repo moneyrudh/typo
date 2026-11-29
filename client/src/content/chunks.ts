@@ -11,18 +11,34 @@ export type ChunkSlot = {
   lead?: number;
 };
 
+/** Stairs between levels: sloped ground with no word, placed between slots. */
+export type ChunkStairs = { stairs: 1 | -1 };
+
+export type ChunkStep = ChunkSlot | ChunkStairs;
+
 export type Chunk = {
   id: string;
   biomes: Biome[];
   difficulty: 1 | 2 | 3;
-  slots: ChunkSlot[];
+  /** Level the chunk starts on (0 = street, the default). */
+  at?: number;
+  slots: ChunkStep[];
 };
+
+export const isStairs = (s: ChunkStep): s is ChunkStairs => "stairs" in s;
+export const wordCount = (c: Chunk) => c.slots.filter((s) => !isStairs(s)).length;
 
 const JUMP: ObstacleKind[] = ["crate", "barrier", "acunit"];
 const SLIDE: ObstacleKind[] = ["beam", "sign"];
 const VAULT: ObstacleKind[] = ["railing", "bench"];
 const UP: ChunkSlot = { obstacles: ["ledge"], lead: 0.2 };
 const DOWN: ChunkSlot = { obstacles: ["edge"], lead: 0.15 };
+// on the rooftops
+const ROOF_JUMP: ChunkSlot = { obstacles: ["acunit", "crate"] };
+const GAP: ChunkSlot = { obstacles: ["gap"], lead: 0.15 };
+const WALL: ChunkSlot = { obstacles: ["wallgap"], lead: 0.2 };
+const STAIRS_UP: ChunkStairs = { stairs: 1 };
+const STAIRS_DOWN: ChunkStairs = { stairs: -1 };
 
 export const CHUNKS: Chunk[] = [
   { id: "single_jump", biomes: ["city"], difficulty: 1, slots: [{ obstacles: JUMP, lead: 0.4 }] },
@@ -63,6 +79,20 @@ export const CHUNKS: Chunk[] = [
     difficulty: 3,
     slots: [{ obstacles: VAULT }, UP, { obstacles: JUMP }, DOWN],
   },
+
+  // up to the rooftops, and stay there
+  { id: "stairs_up", biomes: ["city"], difficulty: 1, slots: [STAIRS_UP, ROOF_JUMP] },
+  { id: "vault_climb", biomes: ["city"], difficulty: 2, slots: [{ obstacles: VAULT }, UP] },
+
+  // rooftop chunks (start on a roof)
+  { id: "roof_gap", biomes: ["city"], difficulty: 1, at: 1, slots: [GAP] },
+  { id: "roof_down", biomes: ["city"], difficulty: 1, at: 1, slots: [ROOF_JUMP, DOWN] },
+  { id: "stairs_down", biomes: ["city"], difficulty: 1, at: 1, slots: [STAIRS_DOWN, { obstacles: JUMP }] },
+  { id: "roof_gap_jump", biomes: ["city"], difficulty: 2, at: 1, slots: [GAP, ROOF_JUMP] },
+  { id: "roof_wallrun", biomes: ["city"], difficulty: 2, at: 1, slots: [WALL] },
+  { id: "roof_rail_gap", biomes: ["city"], difficulty: 2, at: 1, slots: [{ obstacles: ["railing"] }, GAP] },
+  { id: "roof_parkour", biomes: ["city"], difficulty: 3, at: 1, slots: [GAP, WALL, ROOF_JUMP] },
+  { id: "roof_dash", biomes: ["city"], difficulty: 3, at: 1, slots: [ROOF_JUMP, { obstacles: ["beam"] }, GAP, DOWN] },
 ];
 
 /** Word length range used for each chunk difficulty. */
