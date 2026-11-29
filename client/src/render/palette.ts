@@ -35,8 +35,8 @@ export type Palette = {
   farBuildings: number[];
   skyline: [number, number];
   hero: Outfit;
-  /** The biome's enemy (city: a rooftop ninja). */
-  enemy: Outfit;
+  /** What the biome's enemies wear. */
+  enemies: Record<"ninja" | "brawler", Outfit>;
 };
 
 export const PALETTES: Record<Biome, Palette> = {
@@ -70,15 +70,27 @@ export const PALETTES: Record<Biome, Palette> = {
       hair: 0x1d1a26,
       gloves: 0x231f2b,
     },
-    enemy: {
-      jacket: 0x463f5c, // gi, kept lighter than the ink so it never reads as a hole
-      trim: 0xff4f6d, // sash, lapels
-      pants: 0x3b3550,
-      boots: 0x564e6e, // tabi
-      soles: 0x231f2b,
-      scarf: 0xff4f6d, // headband
-      hair: 0x3b3550, // hood + mask
-      gloves: 0x564e6e,
+    enemies: {
+      ninja: {
+        jacket: 0x463f5c, // gi, kept lighter than the ink so it never reads as a hole
+        trim: 0xff4f6d, // sash, lapels
+        pants: 0x3b3550,
+        boots: 0x564e6e, // tabi
+        soles: 0x231f2b,
+        scarf: 0xff4f6d, // headband
+        hair: 0x3b3550, // hood + mask
+        gloves: 0x564e6e,
+      },
+      brawler: {
+        jacket: 0x7a9a6b, // sage hoodie
+        trim: 0xf5c518, // beanie fold
+        pants: 0x4a5a78, // jeans
+        boots: 0xf4efe4, // sneakers
+        soles: 0x231f2b,
+        scarf: 0x7a9a6b,
+        hair: 0xe0705f, // beanie
+        gloves: 0xf6c48e, // bare hands
+      },
     },
   },
 };

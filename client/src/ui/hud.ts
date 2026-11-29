@@ -65,7 +65,8 @@ export class Hud {
       }),
     );
     const fight = slot.action === "parry" || slot.action === "strike";
-    if (fight) this.wordTag.innerHTML = `${BLADE_ICON}${slot.action}`;
+    // a fight can be the tricky finale too: it keeps its fight plate, with the star
+    if (fight) this.wordTag.innerHTML = `${slot.tricky ? "★ " : BLADE_ICON}${slot.action}${slot.tricky ? " · tricky" : ""}`;
     else this.wordTag.textContent = slot.tricky ? "★ tricky" : "";
     this.word.className = `show${this.plateClass(slot)}`;
     this.timer.style.visibility = "visible";
@@ -79,10 +80,9 @@ export class Hud {
   }
 
   private plateClass(slot: Slot) {
-    if (slot.tricky) return " tricky";
     if (slot.action === "parry") return " combat parry";
     if (slot.action === "strike") return " combat";
-    return "";
+    return slot.tricky ? " tricky" : "";
   }
 
   updateTyped(slot: Slot, run: Pick<SlotRun, "typed">) {

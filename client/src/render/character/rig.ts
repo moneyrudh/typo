@@ -23,9 +23,11 @@ import { DIM, type Pose } from "./pose";
 // is -rotation.z. The scarf tails are simulated separately (see scarf.ts).
 //
 // The same rig dresses enemies: `look: "ninja"` swaps the hair and collar for a hood, a
-// mask with an eye slit and a headband, and `facing: -1` mirrors it to face the runner.
+// mask with an eye slit and a headband; `look: "brawler"` wears a beanie and a hoodie with
+// the hood down. `facing: -1` mirrors the body to face the runner.
 
-export type RigOptions = { outfit?: Outfit; look?: "hero" | "ninja"; facing?: 1 | -1 };
+export type RigLook = "hero" | "ninja" | "brawler";
+export type RigOptions = { outfit?: Outfit; look?: RigLook; facing?: 1 | -1 };
 
 const LINE = 1.6; // outline thickness
 export const YAW = -0.32; // turn the body a little towards the camera
@@ -49,6 +51,7 @@ export class Rig {
     const { ink } = pal;
     const hero = outfit ?? pal.hero;
     const ninja = look === "ninja";
+    const brawler = look === "brawler";
     const jacket = toon(hero.jacket);
     const trim = toon(hero.trim);
     const skin = toon(pal.skin);
@@ -127,7 +130,13 @@ export class Rig {
       pad.position.set(0, DIM.CHEST - 2, z);
       this.chest.add(pad);
     }
-    if (!ninja) {
+    if (brawler) {
+      // a hoodie: the hood bunched up behind the neck
+      const hood = part(new TorusGeometry(7, 3.6, 8, 18), jacket, 1.2);
+      hood.rotation.set(Math.PI / 2, 0.5, 0);
+      hood.position.set(-2.5, DIM.CHEST + 1, 0);
+      this.chest.add(hood);
+    } else if (!ninja) {
       // popped collar + scarf wrap
       const collar = part(new CylinderGeometry(7.8, 6.6, 6, 16, 1, true), trim, 1);
       collar.position.y = DIM.CHEST + 2;
@@ -162,11 +171,17 @@ export class Rig {
       const jaw = part(new SphereGeometry(6.5, 14, 10), skin, 1);
       jaw.position.set(4.5, -5.5, 0);
       head.add(jaw);
-      // hair: a cap plus spikes swept back by the wind
-      const cap = part(new SphereGeometry(HEAD + 0.8, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.45), hair);
-      cap.rotation.z = 0.45;
+      // hair: a cap plus spikes swept back by the wind (a brawler wears a beanie instead)
+      const cap = part(new SphereGeometry(HEAD + (brawler ? 1.6 : 0.8), 24, 12, 0, Math.PI * 2, 0, Math.PI * (brawler ? 0.5 : 0.45)), hair);
+      cap.rotation.z = brawler ? 0.15 : 0.45;
       cap.position.set(-0.8, 0.8, 0);
       head.add(cap);
+      if (brawler) {
+        const fold = part(new TorusGeometry(HEAD + 1.2, 2.2, 6, 24), trim, 1);
+        fold.rotation.set(Math.PI / 2, 0.15, 0);
+        fold.position.set(-0.6, 1.6, 0);
+        head.add(fold);
+      }
       const spikes: [number, number, number, number, number][] = [
         // x, y, z, tilt (from up, + = back), length
         [3, 10, 0, 1.0, 12],
@@ -177,12 +192,13 @@ export class Rig {
         [-9, 2, 4, 1.9, 13],
         [7, 8, 3, 0.5, 9],
       ];
-      for (const [x, y, z, tilt, len] of spikes) {
-        const spike = part(new ConeGeometry(3.6, len, 8), hair, 1);
-        spike.position.set(x - Math.sin(tilt) * len * 0.35, y + Math.cos(tilt) * len * 0.35, z);
-        spike.rotation.z = tilt;
-        head.add(spike);
-      }
+      if (!brawler)
+        for (const [x, y, z, tilt, len] of spikes) {
+          const spike = part(new ConeGeometry(3.6, len, 8), hair, 1);
+          spike.position.set(x - Math.sin(tilt) * len * 0.35, y + Math.cos(tilt) * len * 0.35, z);
+          spike.rotation.z = tilt;
+          head.add(spike);
+        }
       const ear = part(new SphereGeometry(2.8, 10, 8), skin, 1);
       ear.scale.set(0.75, 1, 0.5);
       ear.position.set(-1, -0.5, HEAD - 1.2);

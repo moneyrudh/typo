@@ -71,6 +71,6 @@ export const OBSTACLES: Record<ObstacleKind, ObstacleSpec> = {
   edge: { actions: ["drop", "flipoff"], width: 0, height: PLATFORM_H, structural: true },
   gap: { actions: ["leap"], width: 0, height: 0, span: 165, levels: [1, Infinity] }, // between rooftops
   wallgap: { actions: ["wallrun"], width: 0, height: 0, span: 230, levels: [1, Infinity] },
-  ninja: { actions: ["parry"], width: 0, height: 0, enemy: true },
-  opening: { actions: ["strike"], width: 0, height: 0, enemy: true },
+  ninja: { actions: ["parry"], width: 0, height: 0, enemy: true }, // streets and rooftops
+  brawler: { actions: ["strike"], width: 0, height: 0, levels: [0, 0], enemy: true }, // street
 };

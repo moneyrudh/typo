@@ -66,7 +66,7 @@ export function makeObstacle(
 
   switch (kind) {
     case "ninja":
-    case "opening":
+    case "brawler":
       // enemies are drawn and animated by render/enemy.ts
       return { group: g, debris: [] };
     case "crate": {

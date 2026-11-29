@@ -64,6 +64,8 @@ export const TRICKY: Partial<Record<Action, string[]>> = {
   climb: ["mountaineer", "surmount", "clamber", "scramble", "boulder"],
   leap: ["springboard", "catapult", "skyrocket", "longjump"],
   flip: ["somersault", "frontflip"],
+  parry: ["counterparry", "stonewall", "intercept"],
+  strike: ["vanquish", "obliterate", "crosscut"],
 };
 
 /** Optional biome-flavoured synonyms (still must match the action). */

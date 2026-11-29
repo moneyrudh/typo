@@ -16,7 +16,7 @@ import type { Session } from "../game/session";
 import type { DailyMap, Slot } from "../game/types";
 import { OBSTACLES } from "../game/actions";
 import { evaluate, runPose, STRIKE_HIDDEN } from "./character/anim";
-import { makeKatana } from "./character/katana";
+import { makeKatana } from "./character/weapons";
 import { lerpPose, lowestSole, type Pose } from "./character/pose";
 import { Rig, YAW } from "./character/rig";
 import {
@@ -125,11 +125,13 @@ class Course {
       this.root.add(o.group);
       return o;
     });
-    this.enemies = map.encounters.map((e) => {
-      const enemy = new Enemy(pal, e, map);
-      this.root.add(enemy.group);
-      return enemy;
-    });
+    this.enemies = map.slots
+      .filter((s) => OBSTACLES[s.obstacle].enemy)
+      .map((s) => {
+        const enemy = new Enemy(pal, s);
+        this.root.add(enemy.group);
+        return enemy;
+      });
     // the finish: a scoreboard (runs always end on the street) with a signpost beside it
     this.stopX = RUN_SPEED * map.endT + STOP_RUN;
     this.boardX = this.stopX + 15 - BOARD_SEAT.dx;
@@ -628,12 +630,10 @@ export class Scene {
     const t = session.gameT;
     const { map, origin } = this.course;
     let out: Slot | undefined;
-    for (const e of map.encounters) {
-      for (const i of [e.parry, e.strike]) {
-        const s = map.slots[i];
-        const missed = session.runs[i].state === "missed";
-        if (t >= s.t1 && t < (missed ? s.t2 : s.t2 + s.actionDur * 0.9)) out = s;
-      }
+    for (const s of map.slots) {
+      if (s.action !== "parry" && s.action !== "strike") continue;
+      const missed = session.runs[s.index].state === "missed";
+      if (t >= s.t1 && t < (missed ? s.t2 : s.t2 + s.actionDur * 0.9)) out = s;
     }
     if (!!out !== this.swordOut) {
       this.swordOut = !!out;
