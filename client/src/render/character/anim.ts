@@ -159,6 +159,36 @@ const WALLRUN = track([
   [1, { y: 42, spine: 0.3, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, fSh: -0.2, head: -0.2 }],
 ]);
 
+// Front flip over a low obstacle: arms swing back on the last step, then up as the runner
+// takes off, tuck (hands on shins) while the body turns a full circle over the obstacle,
+// open out to spot the landing, absorb, run on. The rotation and arc are added in shape().
+const FLIP = track([
+  [0, { y: 42, spine: 0.3 }],
+  [0.14, { y: 38, spine: 0.45, head: -0.2, nHip: 0.8, nKnee: -1.0, fHip: -0.4, fKnee: -0.8, nSh: -0.8, nEl: 0.6, fSh: -0.6, fEl: 0.6 }],
+  [0.24, { y: 44, spine: 0.1, head: -0.1, nHip: -0.4, nKnee: -0.1, nAnkle: -0.5, fHip: 1.3, fKnee: -1.4, nSh: 2.6, nEl: 0.3, fSh: 2.4, fEl: 0.4 }],
+  [0.36, { spine: 0.9, chest: 0.2, head: -0.6, nHip: 2.2, nKnee: -2.4, nAnkle: 0.2, fHip: 2.1, fKnee: -2.4, nSh: 1.4, nEl: 1.6, fSh: 1.3, fEl: 1.6 }],
+  [0.6, { spine: 0.95, nHip: 2.3, nKnee: -2.45, fHip: 2.2, fKnee: -2.45 }],
+  [0.74, { spine: 0.35, chest: 0, head: -0.25, nHip: 0.9, nKnee: -0.8, nAnkle: 0, fHip: 0.6, fKnee: -1.0, nSh: 1.6, nEl: 0.5, fSh: 1.2, fEl: 0.6 }],
+  [0.84, { y: 34, spine: 0.6, head: -0.3, nHip: 1.0, nKnee: -1.6, fHip: 0.8, fKnee: -1.7, nSh: 0.8, nEl: 1.0, fSh: 0.6, fEl: 1.0 }],
+  [1, { y: 42, spine: 0.3, head: -0.2, nHip: -0.2, nKnee: -0.8, fHip: 0.6, fKnee: -1.2, nSh: 0.2, nEl: 1.3, fSh: -0.3, fEl: 1.3 }],
+]);
+/** Turn of a flip (0 → 2π) between `a` and `b`, easing in and out like a real rotation. */
+const flipTurn = (p: number, a: number, b: number) => TAU * smoothstep((p - a) / (b - a));
+
+// Front flip off a ledge: a hop off the edge with the arms swinging up, a tucked flip on the
+// way down, open out and land in a deep crouch on the level below. Height in shape().
+const FLIPOFF = track([
+  [0, { y: 42, spine: 0.3 }],
+  [0.1, { y: 40, spine: 0.4, nHip: 0.8, nKnee: -0.9, fHip: -0.4, fKnee: -0.7, nSh: -0.7, fSh: -0.5 }],
+  [0.18, { spine: 0.1, head: -0.1, nHip: -0.4, nKnee: -0.1, nAnkle: -0.5, fHip: 1.2, fKnee: -1.3, nSh: 2.6, nEl: 0.3, fSh: 2.4, fEl: 0.4 }],
+  [0.3, { spine: 0.9, chest: 0.2, head: -0.6, nHip: 2.2, nKnee: -2.4, nAnkle: 0.2, fHip: 2.1, fKnee: -2.4, nSh: 1.4, nEl: 1.6, fSh: 1.3, fEl: 1.6 }],
+  [0.46, { spine: 0.95, nHip: 2.3, nKnee: -2.45, fHip: 2.2, fKnee: -2.45 }],
+  [0.56, { spine: 0.3, chest: 0, head: -0.2, nHip: 0.7, nKnee: -0.6, nAnkle: 0, fHip: 0.4, fKnee: -0.8, nSh: 2.0, nEl: 0.4, fSh: 1.6, fEl: 0.5 }],
+  [0.66, { spine: 0.95, chest: 0.1, head: -0.5, nHip: 1.25, nKnee: -2.3, fHip: 1.0, fKnee: -2.2, nSh: 0.8, nEl: 1.0, fSh: 0.6, fEl: 1.0 }],
+  [0.82, { spine: 0.5, chest: 0, head: -0.2, nHip: 0.6, nKnee: -1.4, fHip: 0.1, fKnee: -0.8, nSh: -0.2, fSh: 0.5 }],
+  [1, { spine: 0.3, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, nEl: 1.3, fSh: -0.3, fEl: 1.3 }],
+]);
+
 // Parry: the blade comes up into a high guard as the ninja's cut arrives (contact, p = 0.3),
 // the clash knocks it back, then it swings down and the runner runs on. The legs keep the
 // run cycle going (see shape()); x gives a little at the clash.
@@ -352,13 +382,7 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
       ik.handN = { x: pose.x + 24, y: dElev + 1, w: hand };
       ik.handF = { x: pose.x + 20, y: dElev + 1, w: hand * 0.8 };
     },
-    crashShape(pose, p, { dElev }) {
-      // tumble off the edge and land flat
-      const fall = clamp(p / 0.36, 0, 1);
-      if (p < 0.38) pose.y = lerp(42, dElev + 8, fall * fall);
-      else if (p < 0.6) pose.y = dElev + 8;
-      else pose.y = dElev + lerp(8, 42, smoothstep((p - 0.6) / 0.4));
-    },
+    crashShape: tumbleOff,
   },
   leap: {
     track: LEAP,
@@ -392,6 +416,31 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
     },
     crashShape: gapCrash,
   },
+  flip: {
+    track: FLIP,
+    crash: TRIP_ROLL,
+    shape(pose, p, c) {
+      // high enough that the tucked body (not just the feet) clears the obstacle
+      const q = clamp((p - 0.24) / 0.58, 0, 1);
+      pose.y += (c.spec.height + 24) * 4 * q * (1 - q);
+      pose.pitch = flipTurn(p, 0.27, 0.76);
+    },
+  },
+  flipoff: {
+    track: FLIPOFF,
+    crash: FACEPLANT,
+    shape(pose, p, { dElev }) {
+      // hop up off the edge, then fall to the level below while turning over
+      if (p >= 0.18 && p < 0.62) {
+        const f = (p - 0.18) / 0.44;
+        pose.y = lerp(44, dElev + 40, f * f) + 40 * Math.sin(Math.PI * Math.min(1, f * 1.6));
+      } else if (p >= 0.62) {
+        pose.y = dElev + (p < 0.68 ? lerp(40, 24, smoothstep((p - 0.62) / 0.06)) : lerp(24, 42, smoothstep((p - 0.68) / 0.32)));
+      }
+      pose.pitch = flipTurn(p, 0.2, 0.6);
+    },
+    crashShape: tumbleOff,
+  },
   parry: {
     track: PARRY,
     crash: SLASHED,
@@ -408,6 +457,14 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
     },
   },
 };
+
+/** Missed a drop: tumble off the edge and land flat, then get up. */
+function tumbleOff(pose: Pose, p: number, { dElev }: MoveCtx) {
+  const fall = clamp(p / 0.36, 0, 1);
+  if (p < 0.38) pose.y = lerp(42, dElev + 8, fall * fall);
+  else if (p < 0.6) pose.y = dElev + 8;
+  else pose.y = dElev + lerp(8, 42, smoothstep((p - 0.6) / 0.4));
+}
 
 /** Legs (and the stride's bob) from the run cycle, blended in by `w`. */
 function runLegs(pose: Pose, phase: number, w: number) {

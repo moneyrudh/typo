@@ -6,6 +6,8 @@ export type Action =
   | "drop"
   | "leap"
   | "wallrun"
+  | "flip" // front flip over a low obstacle
+  | "flipoff" // front flip off the end of a raised platform
   | "parry" // block an enemy's attack: timing, not speed (see game/session.ts)
   | "strike"; // hit an enemy left open
 

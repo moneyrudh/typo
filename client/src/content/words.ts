@@ -36,6 +36,15 @@ export const CORE: Record<Action, string[]> = {
     "run", "dash", "sprint", "race", "rush", "bolt", "zoom", "scamper", "streak", "hurtle",
     "scurry", "careen", "wallrun",
   ],
+  // Front flip over a low obstacle: a full forward rotation in the air.
+  flip: [
+    "flip", "frontflip", "somersault", "tumble", "spin", "whirl", "rotate", "salto", "roll",
+  ],
+  // Front flip off a ledge, down to the level below.
+  flipoff: [
+    "flip", "frontflip", "somersault", "tumble", "spin", "whirl", "rotate", "salto", "roll",
+    "plunge", "dive",
+  ],
   // Catch the enemy's blade on your own.
   parry: [
     "parry", "block", "deflect", "fend", "ward", "repel", "guard", "rebuff", "foil",
@@ -54,6 +63,7 @@ export const TRICKY: Partial<Record<Action, string[]>> = {
   vault: ["handspring", "somersault", "overleap", "springboard"],
   climb: ["mountaineer", "surmount", "clamber", "scramble", "boulder"],
   leap: ["springboard", "catapult", "skyrocket", "longjump"],
+  flip: ["somersault", "frontflip"],
 };
 
 /** Optional biome-flavoured synonyms (still must match the action). */

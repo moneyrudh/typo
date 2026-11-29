@@ -126,6 +126,26 @@ export const MOVE_FX: Record<Action, MoveFx> = {
     trail: { p0: 0.26, p1: 0.74, every: 0.09, fire: (fx, _s, _x, foot) => fx.effects.scuff(foot.x, foot.y, foot.z - 4) },
     crashBeats: gapCrashBeats,
   },
+  flip: {
+    beats: [
+      { p: 0.24, fire: (fx, s) => fx.effects.dust(s.x - 70, s.elev, 3, 0.6) },
+      { p: 0.84, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 6, 1) },
+    ],
+    crashBeats: defaultCrash,
+  },
+  flipoff: {
+    beats: [{ p: 0.64, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 8, 1.2) }],
+    crashBeats: [
+      {
+        p: 0.38,
+        fire: (fx, _s, x, y) => {
+          fx.effects.cloud(x + 10, y, 0.7);
+          fx.effects.text(x + 20, y + 100, "OOF!");
+          fx.shake(0.25);
+        },
+      },
+    ],
+  },
   parry: {
     beats: [{ p: 0.3, fire: (fx, s, x) => clash(fx, s, x) }],
     crashBeats: [
