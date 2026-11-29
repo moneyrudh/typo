@@ -12,7 +12,15 @@ export type DayRecord = Results & {
   complete: boolean;
 };
 
-type Store = { v: 1; days: Record<string, DayRecord>; seenHowTo: boolean; seenParry?: boolean };
+type Store = {
+  v: 1;
+  days: Record<string, DayRecord>;
+  seenHowTo: boolean;
+  /** Moves the player has met, so first-time hints show once. */
+  seen?: string[];
+  /** Older saves: the parry hint was the only one. */
+  seenParry?: boolean;
+};
 
 const KEY = "typo:history";
 let memory: Store = { v: 1, days: {}, seenHowTo: false };
@@ -22,7 +30,11 @@ function read(): Store {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const s = JSON.parse(raw) as Store;
-      if (s?.v === 1 && s.days) memory = s;
+      if (s?.v === 1 && s.days) {
+        // older saves only tracked the parry hint
+        if (s.seenParry) s.seen = [...new Set([...(s.seen ?? []), "parry"])];
+        memory = s;
+      }
     }
   } catch {
     // keep the in-memory copy
@@ -55,13 +67,15 @@ export const history = {
     s.seenHowTo = true;
     write(s);
   },
-  /** Whether the player has had a parry yet (the first one comes with a hint). */
-  get seenParry() {
-    return read().seenParry ?? false;
-  },
-  markParry() {
+  /** Whether the player has met a move before (the first time can come with a hint). */
+  hasSeen(move: string): boolean {
     const s = read();
-    s.seenParry = true;
+    return (s.seen ?? []).includes(move);
+  },
+  markSeen(move: string) {
+    const s = read();
+    if ((s.seen ?? []).includes(move)) return;
+    s.seen = [...(s.seen ?? []), move];
     write(s);
   },
 };

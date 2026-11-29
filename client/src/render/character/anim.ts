@@ -3,7 +3,7 @@ import { ballistic, clamp, lerp, smoothstep } from "../../engine/math";
 import { ACTIONS, OBSTACLES, PLATFORM_H, type ObstacleSpec } from "../../game/actions";
 import type { Motion } from "../../game/motion";
 import type { Action, Slot } from "../../game/types";
-import { OPEN_REACH } from "../enemy";
+import { STRIKE_REACH } from "../enemy";
 import { applyIK, lerpPose, NEUTRAL, sample, track, type IKSet, type Pose, type Track } from "./pose";
 
 // Pose library: run cycle, one keyframed track per action and per crash, plus the
@@ -202,7 +202,7 @@ const PARRY = track([
 ]);
 
 // Strike, the blink: a low launch, then the runner vanishes (p 0.13 → 0.3, see
-// STRIKE_HIDDEN) and reappears past the ninja in a low finishing pose, blade out, holding
+// STRIKE_HIDDEN) and reappears past the enemy in a low finishing pose, blade out, holding
 // still while the world catches up (the "already cut" beat), then rises and runs on.
 const STRIKE = track([
   [0, { y: 42, spine: 0.3 }],
@@ -215,7 +215,7 @@ const STRIKE = track([
 /** Part of the strike during which the runner is gone (blinking through the enemy). */
 export const STRIKE_HIDDEN: [number, number] = [0.13, 0.3];
 /** Where the runner reappears, past the enemy, relative to the strike's contact point. */
-export const STRIKE_LAND = OPEN_REACH + 56;
+export const STRIKE_LAND = STRIKE_REACH + 56;
 
 // ---------- crash tracks ----------
 
@@ -314,6 +314,10 @@ type MoveAnim = {
   crashShape?(pose: Pose, p: number, c: MoveCtx, ik: IKSet): void;
   exitX?(slot: Slot): number;
   crashExitX?(slot: Slot): number;
+  /** Part of the move (p range) during which the runner is gone, e.g. blinking through. */
+  hidden?: [number, number];
+  /** The camera keeps its pace instead of following the runner's own offset. */
+  holdCamera?: boolean;
 };
 
 /** Window weight: rises over [a, a+ai], falls over [b, b+bo]. */
@@ -452,6 +456,9 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
   strike: {
     track: STRIKE,
     crash: BONK_BACK,
+    // blink through the enemy; the camera holds so it stays in frame for the "already cut" beat
+    hidden: STRIKE_HIDDEN,
+    holdCamera: true,
     shape(pose, p, c) {
       // reappear past the enemy and stay put there until the timeline catches up
       if (p >= STRIKE_HIDDEN[1]) pose.x = Math.max(pose.x, c.rel + STRIKE_LAND);

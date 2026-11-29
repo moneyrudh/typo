@@ -11,13 +11,13 @@ import {
 import { createRng, type Rng } from "../engine/rng";
 import { ACTIONS, OBSTACLES, PLATFORM_H } from "../game/actions";
 import { buildTerrain, platformsFrom, type Stairs } from "../game/terrain";
-import type { Action, Biome, DailyMap, Encounter, ObstacleKind, Slot } from "../game/types";
+import type { Action, Biome, DailyMap, ObstacleKind, Slot } from "../game/types";
 import { BIOMES } from "./biomes";
-import { CHUNKS, ENCOUNTER, isStairs, LENGTH_BY_DIFFICULTY, wordCount, type Chunk, type ChunkSlot } from "./chunks";
+import { CHUNKS, isStairs, LENGTH_BY_DIFFICULTY, wordCount, type Chunk, type ChunkSlot } from "./chunks";
 import { assignSkins } from "./skins";
 import { poolFor, TRICKY } from "./words";
 
-const CONTENT_VERSION = 5;
+const CONTENT_VERSION = 6;
 const FIRST_SLOT_GAME = 1.9; // run-up before the first word (incl. hopping off the logo)
 
 type SlotPlan = { obstacle: ObstacleKind; action: Action; word: string; tricky: boolean; lead: number };
@@ -34,6 +34,8 @@ const FINALE_OBSTACLES: Partial<Record<Action, ChunkSlot>> = {
   climb: { obstacles: ["ledge"] },
   leap: { obstacles: ["gap"] },
   flip: { obstacles: ["acunit", "crate", "barrier"] },
+  parry: { obstacles: ["ninja"] },
+  strike: { obstacles: ["brawler"] },
 };
 
 /**
@@ -44,8 +46,15 @@ const FINALE_OBSTACLES: Partial<Record<Action, ChunkSlot>> = {
 const REPEAT_CAPS = [1, 2, 3, Infinity];
 /** Chance per level above the street of steering the next chunk back down. */
 const GRAVITY = 0.15;
-/** Word number (0-based) around which the run's enemy fight starts. */
-const ENCOUNTER_AT: [number, number] = [7, 11];
+/**
+ * Enemies are placed like obstacles, one word each: how many a run gets (picked from this
+ * list), and the first word (0-based) one can turn up on — the opening words are a warm-up.
+ * After that, anywhere (the finale too), but never two fights in a row.
+ */
+const ENEMY_COUNTS = [1, 2, 2, 3];
+const ENEMY_FROM = 3;
+const MAX_ENEMIES = 3;
+const ENEMIES: ChunkSlot = { obstacles: (Object.keys(OBSTACLES) as ObstacleKind[]).filter((k) => OBSTACLES[k].draw === "enemy") };
 
 type Uses = Map<ObstacleKind, number>;
 type Levels = [number, number];
@@ -75,11 +84,7 @@ export function generateDailyMap(date: string): DailyMap {
   // Own stream, so adding skins never changes which words a day gets.
   assignSkins(createRng(`typo:${date}:skins`), slots, platforms);
 
-  const encounters: Encounter[] = slots
-    .filter((s) => s.obstacle === "ninja")
-    .map((s) => ({ parry: s.index, strike: s.index + 1 }));
-
-  return { date, day: dayNumber(date), biome, slots, terrain, platforms, encounters, endT };
+  return { date, day: dayNumber(date), biome, slots, terrain, platforms, endT };
 }
 
 /**
@@ -110,20 +115,28 @@ function planSlots(rng: Rng, biome: Biome): Plan[] {
 
   let level = 0; // 0 = street, 1 = rooftop…
   const regular = WORDS_PER_RUN - 1; // the finale is the last word
-  const fightAt = rng.int(...ENCOUNTER_AT);
-  let fought = false;
+  const fights = fightWords(rng, rng.pick(ENEMY_COUNTS), regular);
+  let enemies = 0; // planned fights reached
+  let placed = 0; // enemies actually placed
+  let lastFight = -2; // word index of the last enemy
   while (words < regular) {
-    if (!fought && words >= fightAt) {
-      fought = true;
-      for (const cs of ENCOUNTER.slots as ChunkSlot[]) {
-        const obstacle = cs.obstacles[0];
+    // an enemy due here (unless the last word was one)
+    if (enemies < fights.length && words >= fights[enemies] && words - lastFight > 1) {
+      // a kind it hasn't used yet first (then any that fits here)
+      let options = slotOptions(ENEMIES, level, range, uses, 1);
+      if (!options.length) options = slotOptions(ENEMIES, level, range, uses, Infinity);
+      enemies++;
+      if (options.length) {
+        placed++;
+        const obstacle = rng.pick(options);
+        uses.set(obstacle, (uses.get(obstacle) ?? 0) + 1);
         const action = OBSTACLES[obstacle].actions[0];
-        const word = pickWord(rng, poolFor(action, biome), LENGTH_BY_DIFFICULTY[ENCOUNTER.difficulty], used);
-        plans.push({ obstacle, action, word, tricky: false, lead: cs.lead ?? 0 });
-        words++;
+        const word = pickWord(rng, poolFor(action, biome), LENGTH_BY_DIFFICULTY[2], used);
+        plans.push({ obstacle, action, word, tricky: false, lead: 0.3 + rng.next() * 0.2 });
+        lastFight = words++;
+        prevChunk = undefined;
+        continue;
       }
-      prevChunk = ENCOUNTER;
-      continue;
     }
     const progress = words / regular;
     const want = progress < 0.25 ? 1 : progress < 0.6 ? 2 : 3;
@@ -166,8 +179,13 @@ function planSlots(rng: Rng, biome: Biome): Plan[] {
   }
 
   // Finale: one tricky, longer synonym of the finale obstacle's action.
+  // the finale can be a fight too (not straight after one); it must be if none fit earlier
+  const fightFinale = lastFight < words - 1 && placed < MAX_ENEMIES;
+  const fits = (a: Action, cap: number) => slotOptions(FINALE_OBSTACLES[a]!, level, range, uses, cap).length > 0;
   const finaleOptions = (cap: number) =>
-    (Object.keys(FINALE_OBSTACLES) as Action[]).filter((a) => slotOptions(FINALE_OBSTACLES[a]!, level, range, uses, cap).length);
+    (Object.keys(FINALE_OBSTACLES) as Action[]).filter(
+      (a) => (placed === 0 ? isFight(a) : fightFinale || !isFight(a)) && fits(a, cap),
+    );
   const cap = REPEAT_CAPS.slice(1).find((c) => finaleOptions(c).length)!;
   const finaleAction = rng.pick(finaleOptions(cap));
   const choices = slotOptions(FINALE_OBSTACLES[finaleAction]!, level, range, uses, cap);
@@ -217,6 +235,18 @@ function walk(chunk: Chunk, level: number, range: Levels, uses: Uses, cap: numbe
     level += riseOf(kind);
   }
   return level;
+}
+
+const isFight = (a: Action) => !!ACTIONS[a].fight;
+
+/** Which words (0-based, before the finale) get an enemy: `n` of them, none adjacent. */
+function fightWords(rng: Rng, n: number, regular: number): number[] {
+  const picked: number[] = [];
+  for (const w of rng.shuffle(Array.from({ length: regular - ENEMY_FROM }, (_, i) => ENEMY_FROM + i))) {
+    if (picked.length === n) break;
+    if (picked.every((p) => Math.abs(p - w) > 1)) picked.push(w);
+  }
+  return picked.sort((a, b) => a - b);
 }
 
 /** Levels an obstacle takes the runner up or down (the same for all of its actions). */

@@ -14,6 +14,13 @@ export type ActionSpec = {
   crashDur: number;
   /** Levels the move takes the runner up (+) or down (-); a crash ends up there too. */
   rise: number;
+  /** A fight move: against an enemy, with the runner's blade drawn. */
+  fight?: boolean;
+  /**
+   * Scored on timing instead of speed: the last letter has to land just before the window
+   * closes (see Session.complete). Such words don't count towards wpm.
+   */
+  timing?: boolean;
 };
 
 export const ACTIONS: Record<Action, ActionSpec> = {
@@ -28,8 +35,8 @@ export const ACTIONS: Record<Action, ActionSpec> = {
   flip: { duration: 1.05, contact: 0.5, crashDur: 0.6, rise: 0 },
   flipoff: { duration: 1.1, contact: 0.12, crashDur: 0.8, rise: -1 },
   // combat: `contact` is when blade meets blade (parry) or the cut lands (strike)
-  parry: { duration: 0.8, contact: 0.3, crashDur: 0.85, rise: 0 },
-  strike: { duration: 0.95, contact: 0.3, crashDur: 0.9, rise: 0 },
+  parry: { duration: 0.8, contact: 0.3, crashDur: 0.85, rise: 0, fight: true, timing: true },
+  strike: { duration: 0.95, contact: 0.3, crashDur: 0.9, rise: 0, fight: true },
 };
 
 /** Height of one level (a raised platform), in world units. */
@@ -53,8 +60,11 @@ export type ObstacleSpec = {
    * underground). Omitted = anywhere. The generator only places it where it fits.
    */
   levels?: [number, number];
-  /** An enemy rather than an object: drawn and animated by render/enemy.ts. */
-  enemy?: boolean;
+  /**
+   * How it's drawn, if not as an object of its own: part of the terrain (walls and edges,
+   * drawn with the platforms) or an enemy (drawn and animated by render/enemy.ts).
+   */
+  draw?: "terrain" | "enemy";
   /** Part of the ground (walls, edges) rather than an object, so it may repeat a bit more. */
   structural?: boolean;
 };
@@ -67,10 +77,10 @@ export const OBSTACLES: Record<ObstacleKind, ObstacleSpec> = {
   sign: { actions: ["slide"], width: 84, height: 96, underside: 66, levels: [0, 0] }, // shop sign
   railing: { actions: ["vault"], width: 8, height: 42 },
   bench: { actions: ["vault"], width: 30, height: 44, levels: [0, 0] }, // street furniture
-  ledge: { actions: ["climb"], width: 0, height: PLATFORM_H, structural: true },
-  edge: { actions: ["drop", "flipoff"], width: 0, height: PLATFORM_H, structural: true },
+  ledge: { actions: ["climb"], width: 0, height: PLATFORM_H, structural: true, draw: "terrain" },
+  edge: { actions: ["drop", "flipoff"], width: 0, height: PLATFORM_H, structural: true, draw: "terrain" },
   gap: { actions: ["leap"], width: 0, height: 0, span: 165, levels: [1, Infinity] }, // between rooftops
   wallgap: { actions: ["wallrun"], width: 0, height: 0, span: 230, levels: [1, Infinity] },
-  ninja: { actions: ["parry"], width: 0, height: 0, enemy: true },
-  opening: { actions: ["strike"], width: 0, height: 0, enemy: true },
+  ninja: { actions: ["parry"], width: 0, height: 0, draw: "enemy" }, // streets and rooftops
+  brawler: { actions: ["strike"], width: 0, height: 0, levels: [0, 0], draw: "enemy" }, // street
 };

@@ -23,8 +23,12 @@ export type ObstacleKind =
   | "edge" // end of a raised platform (drop)
   | "gap" // gap between rooftops (leap)
   | "wallgap" // wide gap with a wall behind it to run along (wallrun)
-  | "ninja" // a rooftop ninja swinging at the runner (parry)
-  | "opening"; // the same ninja after the exchange, guard open (strike)
+  | EnemyKind;
+
+/** Enemies are obstacles too, one fight word each (see render/enemy.ts). */
+export type EnemyKind =
+  | "ninja" // steps out and swings a blade at the runner (parry)
+  | "brawler"; // squares up in the runner's lane with a bat (strike)
 
 export type Biome = "city";
 
@@ -68,9 +72,6 @@ export type Platform = {
   skins: number[];
 };
 
-/** One enemy: it attacks (a parry slot), then is open to a strike (the next slot). */
-export type Encounter = { parry: number; strike: number };
-
 export type DailyMap = {
   date: string; // YYYY-MM-DD
   day: number; // daily #, 1 = launch day
@@ -79,8 +80,6 @@ export type DailyMap = {
   /** Ground height along the course (see game/terrain.ts). */
   terrain: Ground[];
   platforms: Platform[];
-  /** Enemy fights: the slot index of the enemy's attack and of the runner's strike after it. */
-  encounters: Encounter[];
   /** Game time at which the run is over. */
   endT: number;
 };

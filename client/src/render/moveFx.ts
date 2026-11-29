@@ -4,7 +4,7 @@ import type { SlotRun } from "../game/session";
 import type { Action, Slot } from "../game/types";
 import { STRIKE_HIDDEN, STRIKE_LAND } from "./character/anim";
 import type { Effects } from "./effects";
-import { OPEN_REACH } from "./enemy";
+import { STRIKE_REACH } from "./enemy";
 
 // The move registry (effects side): one-shot puffs and lettering timed to points in each
 // move and crash, a continuous trail while a move is underway, and what happens when the
@@ -176,23 +176,23 @@ export const MOVE_FX: Record<Action, MoveFx> = {
         },
       },
       {
-        // reappear past the ninja; one cut across it, a beat of stillness
+        // reappear past the enemy; one cut across it, a beat of stillness
         p: STRIKE_HIDDEN[1],
         fire: (fx, s, x) => {
-          const ninja = s.x + OPEN_REACH;
+          const enemy = s.x + STRIKE_REACH;
           fx.effects.ink(x, s.elev + 40, 8, 1.2);
-          fx.effects.flash("slash", ninja, s.elev + 62, 320, 34, 0.7, 0.32, 1.05);
+          fx.effects.flash("slash", enemy, s.elev + 62, 320, 34, 0.7, 0.32, 1.05);
           fx.freeze(0.06);
           fx.flash(0, 0.7);
           fx.punch(0.5);
           fx.shake(0.2);
         },
       },
-      { p: 0.42, fire: (fx, s) => fx.effects.text(s.x + OPEN_REACH, s.elev + 130, "SHING!", 1.25) },
+      { p: 0.42, fire: (fx, s) => fx.effects.text(s.x + STRIKE_REACH, s.elev + 130, "SHING!", 1.25) },
     ],
     crashBeats: [
       {
-        // kicked away by the ninja
+        // knocked back by the brawler's bat
         p: 0.04,
         fire: (fx, s, x) => {
           fx.effects.dust(x, s.elev, 5, 0.9);

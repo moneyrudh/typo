@@ -10,6 +10,7 @@ import { applyPaletteToCss, PALETTES } from "./render/palette";
 import { Scene } from "./render/scene";
 import { startGrain } from "./ui/grain";
 import { Hud } from "./ui/hud";
+import { MOVE_UI } from "./ui/moveUi";
 import { outcomeLabel } from "./ui/ratings";
 import { bindRunGrid } from "./ui/runGrid";
 import { Drift } from "./ui/drift";
@@ -102,15 +103,15 @@ async function main() {
         hud.setStreak(s.combo);
         hud.setProgress(++done, runMap.slots.length);
         status.textContent = outcomeLabel(slot.action, run.rating ?? "phew").toLowerCase();
-        if (slot.action === "parry") history.markParry();
+        history.markSeen(slot.action);
         saveDaily(false);
       },
       wordMissed: (slot) => {
         hud.wordMissed(slot);
         hud.setStreak(0);
         hud.setProgress(++done, runMap.slots.length);
-        status.textContent = slot.action === "parry" ? "you took the hit!" : "too slow!";
-        if (slot.action === "parry") history.markParry();
+        status.textContent = MOVE_UI[slot.action]?.missed ?? "too slow!";
+        history.markSeen(slot.action);
         saveDaily(false);
       },
       action: (slot) => scene.onAction(slot),
@@ -125,12 +126,10 @@ async function main() {
 
   function statusFor(slot: Slot): string {
     if (slot.tricky) return "tricky one — take your time!";
-    if (slot.action === "parry") {
-      // timing, not speed: the first parry ever spells it out
-      return history.seenParry ? "wait for it… last letter on the mark" : "hit the last letter as the bar reaches the mark";
-    }
-    if (slot.action === "strike") return "it's open — strike!";
-    return "type it!";
+    const hint = MOVE_UI[slot.action]?.hint;
+    if (!hint) return "type it!";
+    // a move that works differently spells it out the first time
+    return hint.first && !history.hasSeen(slot.action) ? hint.first : hint.usual;
   }
 
   const dailyStats = () => historyStats(history.all(), map.date);

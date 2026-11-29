@@ -14,9 +14,9 @@ import { lerp, smoothstep } from "../engine/math";
 import { motionAt, type Motion } from "../game/motion";
 import type { Session } from "../game/session";
 import type { DailyMap, Slot } from "../game/types";
-import { OBSTACLES } from "../game/actions";
-import { evaluate, runPose, STRIKE_HIDDEN } from "./character/anim";
-import { makeKatana } from "./character/katana";
+import { ACTIONS, OBSTACLES } from "../game/actions";
+import { evaluate, MOVE_ANIMS, runPose } from "./character/anim";
+import { makeKatana } from "./character/weapons";
 import { lerpPose, lowestSole, type Pose } from "./character/pose";
 import { Rig, YAW } from "./character/rig";
 import {
@@ -119,17 +119,20 @@ class Course {
     for (const pf of map.platforms) this.root.add(makePlatform(pf, pal, tex, skins));
     for (const seg of map.terrain) if (seg.y0 !== seg.y1) this.root.add(makeStairs(seg, pal));
     this.obstacles = map.slots.map((s) => {
-      if (s.obstacle === "ledge" || s.obstacle === "edge" || OBSTACLES[s.obstacle].enemy) return null;
+      // walls and edges are part of the platforms; enemies are drawn below
+      if (OBSTACLES[s.obstacle].draw) return null;
       const o = makeObstacle(s.obstacle, s.skin, pal, tex, skins, s.elev);
       o.group.position.set(s.x, s.elev, 0);
       this.root.add(o.group);
       return o;
     });
-    this.enemies = map.encounters.map((e) => {
-      const enemy = new Enemy(pal, e, map);
-      this.root.add(enemy.group);
-      return enemy;
-    });
+    this.enemies = map.slots
+      .filter((s) => OBSTACLES[s.obstacle].draw === "enemy")
+      .map((s) => {
+        const enemy = new Enemy(pal, s);
+        this.root.add(enemy.group);
+        return enemy;
+      });
     // the finish: a scoreboard (runs always end on the street) with a signpost beside it
     this.stopX = RUN_SPEED * map.endT + STOP_RUN;
     this.boardX = this.stopX + 15 - BOARD_SEAT.dx;
@@ -471,8 +474,9 @@ export class Scene {
     this.rig.setYaw(yaw);
     this.rig.apply(pose, px, y, z);
 
-    // the strike's blink: the runner is gone between vanishing and reappearing
-    const blink = !!m && m.kind === "action" && m.slot.action === "strike" && m.p > STRIKE_HIDDEN[0] && m.p < STRIKE_HIDDEN[1];
+    // a move can take the runner out of sight for a moment (the strike's blink)
+    const hidden = m?.kind === "action" ? MOVE_ANIMS[m.slot.action].hidden : undefined;
+    const blink = !!hidden && m!.kind === "action" && m!.p > hidden[0] && m!.p < hidden[1];
     this.rig.root.visible = !blink;
     const dt = running ? gameDt : realDt;
     for (const [scarf, side] of this.scarves) {
@@ -585,10 +589,9 @@ export class Scene {
     let ease: number;
     if (stage.kind === "run") {
       ease = 1 - Math.exp(-6 * Math.max(gameDt, realDt * 0.25));
-      // the strike's blink jumps the runner ahead; the camera holds its pace so the enemy
-      // stays in frame for the "already cut" beat
-      const striking = m?.kind === "action" && m.slot.action === "strike";
-      target = striking ? 0 : pose.x;
+      // some moves jump the runner ahead (the strike's blink): the camera holds its pace
+      const hold = m?.kind === "action" && MOVE_ANIMS[m.slot.action].holdCamera;
+      target = hold ? 0 : pose.x;
       // after the hop off the seat, ease from wherever the menu had the camera
       if (this.session!.gameT < HOP_DUR) ease = Math.min(ease, 1 - Math.exp(-3 * realDt));
       elevTarget = Math.max(0, Math.min(y - 42, Math.max(ground, y - pose.y)));
@@ -628,12 +631,10 @@ export class Scene {
     const t = session.gameT;
     const { map, origin } = this.course;
     let out: Slot | undefined;
-    for (const e of map.encounters) {
-      for (const i of [e.parry, e.strike]) {
-        const s = map.slots[i];
-        const missed = session.runs[i].state === "missed";
-        if (t >= s.t1 && t < (missed ? s.t2 : s.t2 + s.actionDur * 0.9)) out = s;
-      }
+    for (const s of map.slots) {
+      if (!ACTIONS[s.action].fight) continue;
+      const missed = session.runs[s.index].state === "missed";
+      if (t >= s.t1 && t < (missed ? s.t2 : s.t2 + s.actionDur * 0.9)) out = s;
     }
     if (!!out !== this.swordOut) {
       this.swordOut = !!out;

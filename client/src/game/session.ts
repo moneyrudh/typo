@@ -9,6 +9,7 @@ import {
   TYPO_PENALTY,
 } from "../config";
 import { lerp, smoothstep } from "../engine/math";
+import { ACTIONS } from "./actions";
 import type { DailyMap, Rating, Slot, SlotOutcome } from "./types";
 
 export type SlotState = "pending" | "active" | "typed" | "done" | "missed";
@@ -240,7 +241,7 @@ export class Session {
     r.state = "typed";
     r.completedReal = this.realT;
     const used = this.realT - r.activatedReal;
-    if (s.action === "parry") {
+    if (ACTIONS[s.action].timing) {
       // timing, not speed: only when the last letter lands counts
       r.parry = s.windowReal - used <= PARRY_ZONE_REAL ? "deflect" : "block";
       r.rating = parryRating(r.parry, r.wrongKeys);
@@ -281,8 +282,8 @@ export class Session {
         reactionSum += r.firstKeyReal - r.activatedReal;
         reactions++;
       }
-      // parries wait on purpose for the last letter, so they don't count towards wpm
-      const timed = this.map.slots[i].action !== "parry";
+      // timing moves (a parry) wait on purpose for the last letter: not counted in wpm
+      const timed = !ACTIONS[this.map.slots[i].action].timing;
       if ((r.state === "typed" || r.state === "done") && r.firstKeyReal !== null && timed) {
         // from the first key, so a slow start shows up in reaction time, not in wpm
         letters += this.map.slots[i].word.length;
