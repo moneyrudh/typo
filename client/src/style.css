@@ -208,9 +208,12 @@ body {
 #word.tricky #word-letters {
   font-size: 36px;
 }
-#word-timer {
+#word-timer-wrap {
   position: relative;
   margin-top: 8px;
+}
+#word-timer {
+  position: relative;
   height: 8px;
   border: 2.5px solid var(--ink);
   border-radius: 6px;
@@ -237,6 +240,35 @@ body {
 }
 #word.parry #word-timer-zone {
   display: block;
+}
+/* the mark where the deflect zone starts: a tick standing proud of the bar, with a small
+   pointer above it, so "press past this line" reads at a glance */
+#word-timer-mark {
+  display: none;
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  right: calc(var(--zone, 0%) - 1.5px);
+  width: 3px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+#word-timer-mark::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top: 6px solid var(--ink);
+  border-bottom: 0;
+}
+#word.parry #word-timer-mark {
+  display: block;
+}
+#word-timer-wrap.now #word-timer-mark {
+  background: var(--spot-a);
+  box-shadow: 0 0 0 1.5px var(--ink);
 }
 #word-timer-zone.now {
   background: var(--spot-a);

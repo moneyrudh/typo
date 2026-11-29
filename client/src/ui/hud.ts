@@ -16,7 +16,7 @@ export class Hud {
   private word = $("#word");
   private wordLetters = $("#word-letters");
   private wordTag = $("#word-tag");
-  private timer = $("#word-timer");
+  private timer = $("#word-timer-wrap");
   private timerFill = $("#word-timer-fill");
   private timerZone = $("#word-timer-zone");
   /** Parry plates charge towards a mark instead of draining (timing, not speed). */
@@ -72,7 +72,9 @@ export class Hud {
     this.parry = slot.action === "parry";
     this.zone = this.parry ? Math.min(0.5, PARRY_ZONE_REAL / slot.windowReal) : 0;
     this.timerZone.style.width = `${this.zone * 100}%`;
+    this.timer.style.setProperty("--zone", `${this.zone * 100}%`);
     this.timerZone.classList.remove("now");
+    this.timer.classList.remove("now");
     this.updateTyped(slot, { typed: "" } as SlotRun);
   }
 
@@ -128,7 +130,9 @@ export class Hud {
       if (this.parry) {
         this.timerFill.style.transform = `scaleX(${1 - windowLeft})`;
         this.timerFill.classList.remove("low");
-        this.timerZone.classList.toggle("now", windowLeft <= this.zone);
+        const now = windowLeft <= this.zone;
+        this.timerZone.classList.toggle("now", now);
+        this.timer.classList.toggle("now", now);
       } else {
         this.timerFill.style.transform = `scaleX(${windowLeft})`;
         this.timerFill.classList.toggle("low", windowLeft < 0.3);

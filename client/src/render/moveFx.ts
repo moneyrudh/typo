@@ -61,7 +61,7 @@ function clash(fx: FxCtx, s: Slot, x: number) {
   const cy = s.elev + 100;
   if (fx.run(s).parry === "deflect") {
     fx.freeze(0.09);
-    fx.flash(0.06, 1);
+    fx.flash(0.16, 1);
     fx.punch(1);
     fx.effects.sparks(cx, cy, 22, 1.4);
     fx.effects.flash("speed", cx, cy, 520, 520, 0.4, 0, 1.25);
