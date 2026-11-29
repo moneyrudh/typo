@@ -314,6 +314,10 @@ type MoveAnim = {
   crashShape?(pose: Pose, p: number, c: MoveCtx, ik: IKSet): void;
   exitX?(slot: Slot): number;
   crashExitX?(slot: Slot): number;
+  /** Part of the move (p range) during which the runner is gone, e.g. blinking through. */
+  hidden?: [number, number];
+  /** The camera keeps its pace instead of following the runner's own offset. */
+  holdCamera?: boolean;
 };
 
 /** Window weight: rises over [a, a+ai], falls over [b, b+bo]. */
@@ -452,6 +456,9 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
   strike: {
     track: STRIKE,
     crash: BONK_BACK,
+    // blink through the enemy; the camera holds so it stays in frame for the "already cut" beat
+    hidden: STRIKE_HIDDEN,
+    holdCamera: true,
     shape(pose, p, c) {
       // reappear past the enemy and stay put there until the timeline catches up
       if (p >= STRIKE_HIDDEN[1]) pose.x = Math.max(pose.x, c.rel + STRIKE_LAND);

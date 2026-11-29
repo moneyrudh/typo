@@ -1,10 +1,9 @@
 import { PARRY_ZONE_REAL } from "../config";
+import { ACTIONS } from "../game/actions";
 import type { SlotRun } from "../game/session";
 import type { Slot } from "../game/types";
+import { MOVE_UI } from "./moveUi";
 import { outcomeLabel } from "./ratings";
-
-/** A little katana for fight plates (the ⚔ emoji is missing from many fonts). */
-const BLADE_ICON = `<svg class="blade" viewBox="0 0 44 22" aria-hidden="true"><path d="M2 15 L12 15 L12 11 L2 11 Z" fill="currentColor"/><rect x="12" y="7" width="3" height="12" rx="1" fill="currentColor"/><path d="M15 11.5 L36 9 Q41 9 42 11 L38 14.5 L15 14.5 Z" fill="var(--paper)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
@@ -19,7 +18,7 @@ export class Hud {
   private timer = $("#word-timer-wrap");
   private timerFill = $("#word-timer-fill");
   private timerZone = $("#word-timer-zone");
-  /** Parry plates charge towards a mark instead of draining (timing, not speed). */
+  /** Timing moves (a parry) charge towards a mark instead of draining. */
   private parry = false;
   private zone = 0; // fraction of the window that counts as a deflect
   private vignette = $("#vignette");
@@ -64,13 +63,13 @@ export class Hud {
         return span;
       }),
     );
-    const fight = slot.action === "parry" || slot.action === "strike";
-    // a fight can be the tricky finale too: it keeps its fight plate, with the star
-    if (fight) this.wordTag.innerHTML = `${slot.tricky ? "★ " : BLADE_ICON}${slot.action}${slot.tricky ? " · tricky" : ""}`;
+    const ui = MOVE_UI[slot.action];
+    // a move with its own plate keeps it as the tricky finale too, with the star
+    if (ui) this.wordTag.innerHTML = `${slot.tricky ? "★ " : ui.icon}${slot.action}${slot.tricky ? " · tricky" : ""}`;
     else this.wordTag.textContent = slot.tricky ? "★ tricky" : "";
     this.word.className = `show${this.plateClass(slot)}`;
     this.timer.style.visibility = "visible";
-    this.parry = slot.action === "parry";
+    this.parry = !!ACTIONS[slot.action].timing;
     this.zone = this.parry ? Math.min(0.5, PARRY_ZONE_REAL / slot.windowReal) : 0;
     this.timerZone.style.width = `${this.zone * 100}%`;
     this.timer.style.setProperty("--zone", `${this.zone * 100}%`);
@@ -80,9 +79,8 @@ export class Hud {
   }
 
   private plateClass(slot: Slot) {
-    if (slot.action === "parry") return " combat parry";
-    if (slot.action === "strike") return " combat";
-    return slot.tricky ? " tricky" : "";
+    const ui = MOVE_UI[slot.action];
+    return ui ? ` ${ui.plate}` : slot.tricky ? " tricky" : "";
   }
 
   updateTyped(slot: Slot, run: Pick<SlotRun, "typed">) {

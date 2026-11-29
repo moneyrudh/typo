@@ -23,6 +23,10 @@ export type ObstacleKind =
   | "edge" // end of a raised platform (drop)
   | "gap" // gap between rooftops (leap)
   | "wallgap" // wide gap with a wall behind it to run along (wallrun)
+  | EnemyKind;
+
+/** Enemies are obstacles too, one fight word each (see render/enemy.ts). */
+export type EnemyKind =
   | "ninja" // steps out and swings a blade at the runner (parry)
   | "brawler"; // squares up in the runner's lane with a bat (strike)
 

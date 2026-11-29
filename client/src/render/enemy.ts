@@ -1,7 +1,8 @@
-import { Group, Vector3 } from "three";
+import { Group, Vector3, type Object3D } from "three";
 import { clamp, lerp, smoothstep } from "../engine/math";
-import type { Session } from "../game/session";
-import type { Slot } from "../game/types";
+import type { Session, SlotRun } from "../game/session";
+import type { EnemyKind, Slot } from "../game/types";
+import { HEAD_POINTS, type RigLook } from "./character/looks";
 import { lerpPose, lowestSole, NEUTRAL, type Pose } from "./character/pose";
 import { Rig } from "./character/rig";
 import { Scarf } from "./character/scarf";
@@ -96,33 +97,178 @@ type State = {
   grounded?: boolean;
 };
 
+/** What a behaviour can do besides return a state: fire effects, once per key. */
+type BehaveCtx = { fx: FxCtx; once(key: string, fire: () => void): void };
+/** An enemy's choreography: where it is and how it stands, from the clock and its word. */
+type Behaviour = (t: number, slot: Slot, run: SlotRun, ctx: BehaveCtx) => State;
+
+/** Something attached to an enemy that moves on its own, e.g. a headband's tails. */
+type Trail = { scarf: Scarf; at: [number, number, number] };
+
+type EnemyDef = {
+  look: RigLook;
+  weapon(pal: Palette): Object3D;
+  trails?(pal: Palette): Trail[];
+  behave: Behaviour;
+};
+
+const ninja: Behaviour = (t, P, run, { fx, once }) => {
+  const x0 = P.x + NINJA_REACH;
+  const bob = Math.sin(t * 5) * 1.2;
+
+  // waiting in a stance off the running line, then the wind-up while the word is up
+  if (t < P.t2) {
+    const u = smoothstep((t - (P.t1 - 0.15)) / 0.4);
+    const pose = lerpPose(N_STANCE, N_WINDUP, u);
+    pose.y += bob * (1 - u);
+    if (t >= P.t1)
+      once("glint", () =>
+        fx.effects.flash("glint", x0 - 18, P.elev + 128, 46, 46, 0.5, 0.3),
+      );
+    // a tremble at the top of the wind-up, waiting for the moment
+    if (u >= 1) pose.nSh += Math.sin(t * 90) * 0.02;
+    return { pose, x: x0, z: ENEMY_Z, visible: true };
+  }
+
+  // stepping in with the cut as the runner arrives
+  if (t < P.hitT) {
+    const u = (t - P.t2) / (P.hitT - P.t2);
+    return {
+      pose: lerpPose(N_WINDUP, N_SLASH, smoothstep(u)),
+      x: x0 - STEP * easeOut(u),
+      z: lerp(ENEMY_Z, LUNGE_Z, smoothstep(u)),
+      visible: true,
+    };
+  }
+
+  const since = t - P.hitT;
+  const back = lerp(LUNGE_Z, ENEMY_Z, smoothstep(since / 0.5));
+  if (run.state === "missed") {
+    // the cut landed: it follows through, then settles back on guard where it stands
+    const pose =
+      since < 0.25
+        ? lerpPose(N_SLASH, N_FOLLOW, smoothstep(since / 0.12))
+        : lerpPose(N_FOLLOW, N_STANCE, smoothstep((since - 0.25) / 0.45));
+    return { pose, x: x0 - STEP, z: back, visible: true };
+  }
+  if (run.parry === "deflect") {
+    // knocked off its feet: reels, then goes down flat on its back and stays there
+    const pushed = x0 - STEP + 46 * easeOut(clamp(since / 0.35, 0, 1));
+    if (since < 0.3)
+      return {
+        pose: lerpPose(N_SLASH, N_REEL, smoothstep(since / 0.12)),
+        x: pushed,
+        z: back,
+        visible: true,
+      };
+    const fall = smoothstep((since - 0.3) / 0.3);
+    const pose = lerpPose(N_REEL, N_DOWN, fall);
+    if (fall >= 1)
+      once("down", () => fx.effects.dust(pushed - 30, P.elev, 6, 1));
+    return {
+      pose,
+      x: pushed + 14 * fall,
+      z: back,
+      visible: true,
+      grounded: false,
+    };
+  }
+  // blocked: it reels a step, shakes it off and comes back to guard
+  const pose =
+    since < 0.35
+      ? lerpPose(N_SLASH, N_BLOCKED, smoothstep(since / 0.12))
+      : lerpPose(N_BLOCKED, N_STANCE, smoothstep((since - 0.35) / 0.5));
+  if (since > 0.35 && since < 1.1)
+    pose.head +=
+      0.2 * Math.sin((since - 0.35) * 16) * (1 - (since - 0.35) / 0.75);
+  return {
+    pose,
+    x: x0 - STEP + 26 * easeOut(clamp(since / 0.3, 0, 1)),
+    z: back,
+    visible: true,
+  };
+};
+
+const brawler: Behaviour = (t, S, run, { fx, once }) => {
+  const x1 = S.x + STRIKE_REACH;
+  const bounce = Math.abs(Math.sin(t * 6)) * 2.5;
+
+  // bouncing on its toes, then cocking the bat while the word is up
+  if (t < S.hitT - 0.1 || (run.state !== "done" && run.state !== "missed")) {
+    const u = smoothstep((t - (S.t1 - 0.1)) / 0.4);
+    const pose = lerpPose(B_IDLE, B_WINDUP, u);
+    pose.y += bounce * (1 - u);
+    return { pose, x: x1, z: ENEMY_Z + 8, visible: true };
+  }
+
+  const since = t - S.hitT;
+  if (run.state === "done") {
+    // already cut: a beat of stillness, then it drops and vanishes in ink
+    const fall = smoothstep((since - 0.14) / 0.3);
+    const pose = lerpPose(B_WINDUP, { ...B_WINDUP, ...B_FALLEN }, fall);
+    pose.y = lerp(B_WINDUP.y, 16, fall);
+    if (since > 0.72) {
+      once("gone", () => {
+        fx.effects.ink(x1 - 20, S.elev + 14, 12, 2);
+        fx.effects.smoke(x1 - 20, S.elev);
+      });
+      return { pose, x: x1, z: ENEMY_Z + 8, visible: false };
+    }
+    return { pose, x: x1, z: ENEMY_Z + 8, visible: true, grounded: false };
+  }
+
+  // missed: it steps in and swings, the runner gets knocked back, it's still standing
+  const swing = smoothstep((since + 0.1) / 0.12);
+  const through = smoothstep((since - 0.04) / 0.16);
+  const settle = smoothstep((since - 0.45) / 0.5);
+  let pose = lerpPose(lerpPose(B_WINDUP, B_SWING, swing), B_THROUGH, through);
+  pose = lerpPose(pose, B_IDLE, settle);
+  pose.y += bounce * settle;
+  const lunge = swing * (1 - settle);
+  return {
+    pose,
+    x: x1 - 18 * lunge,
+    z: lerp(ENEMY_Z + 8, LUNGE_Z, lunge),
+    visible: true,
+  };
+};
+
+/** One entry per enemy: how it's dressed and armed, and how it fights. */
+export const ENEMIES: Record<EnemyKind, EnemyDef> = {
+  ninja: {
+    look: "ninja",
+    weapon: makeKatana,
+    // headband tails
+    trails: (pal) => [
+      { scarf: new Scarf(7, 6, pal.enemies.ninja.scarf, pal.ink), at: [HEAD_POINTS.knot.x, HEAD_POINTS.knot.y, 1.5] },
+      { scarf: new Scarf(6, 5.5, pal.enemies.ninja.scarf, pal.ink, 2.1), at: [HEAD_POINTS.knot.x, HEAD_POINTS.knot.y, -1.5] },
+    ],
+    behave: ninja,
+  },
+  brawler: { look: "brawler", weapon: makeBat, behave: brawler },
+};
+
 export class Enemy {
   readonly group = new Group();
   private rig: Rig;
-  private tails: [Scarf, number][] = [];
+  private def: EnemyDef;
+  private trails: Trail[];
   private anchor = new Vector3();
   private fired = new Set<string>();
+  private ctx: BehaveCtx;
 
   constructor(
     pal: Palette,
     private readonly slot: Slot,
   ) {
-    const ninja = slot.obstacle === "ninja";
-    this.rig = new Rig(pal, {
-      outfit: pal.enemies[ninja ? "ninja" : "brawler"],
-      look: ninja ? "ninja" : "brawler",
-      facing: -1,
-    });
-    this.rig.hold(ninja ? makeKatana(pal) : makeBat(pal));
+    const kind = slot.obstacle as EnemyKind;
+    this.def = ENEMIES[kind];
+    this.rig = new Rig(pal, { outfit: pal.enemies[kind], look: this.def.look, facing: -1 });
+    this.rig.hold(this.def.weapon(pal));
     this.group.add(this.rig.root);
-    if (ninja) {
-      // headband tails
-      this.tails = [
-        [new Scarf(7, 6, pal.enemies.ninja.scarf, pal.ink), 1],
-        [new Scarf(6, 5.5, pal.enemies.ninja.scarf, pal.ink, 2.1), -1],
-      ];
-      for (const [t] of this.tails) this.group.add(t.group);
-    }
+    this.trails = this.def.trails?.(pal) ?? [];
+    for (const t of this.trails) this.group.add(t.scarf.group);
+    this.ctx = { fx: undefined!, once: (key, fire) => this.once(key, fire) };
   }
 
   reset() {
@@ -131,20 +277,15 @@ export class Enemy {
   }
 
   update(session: Session, fx: FxCtx, gameDt: number) {
-    const t = session.gameT;
-    const run = session.runs[this.slot.index];
-    const st =
-      this.slot.obstacle === "ninja"
-        ? this.ninja(t, run.state, run.parry, fx)
-        : this.brawler(t, run.state, fx);
+    this.ctx.fx = fx;
+    const st = this.def.behave(session.gameT, this.slot, session.runs[this.slot.index], this.ctx);
     this.group.visible = st.visible;
     if (!st.visible) return;
     // keep the feet on the ground unless it's in the air or lying down
     const feet = st.lift || st.grounded === false ? 0 : lowestSole(st.pose);
     const y = this.slot.elev + st.pose.y - Math.min(feet, 6) + (st.lift ?? 0);
     this.rig.apply(st.pose, st.x, y, st.z);
-    for (const [tail, side] of this.tails)
-      tail.update(this.rig.knotAnchor(this.anchor, side), gameDt);
+    for (const { scarf, at } of this.trails) scarf.update(this.rig.headPoint(this.anchor, ...at), gameDt);
   }
 
   /** Once per key: fire a one-shot effect. */
@@ -152,133 +293,5 @@ export class Enemy {
     if (this.fired.has(key)) return;
     this.fired.add(key);
     fire();
-  }
-
-  private ninja(
-    t: number,
-    state: string,
-    parry: "deflect" | "block" | null,
-    fx: FxCtx,
-  ): State {
-    const P = this.slot;
-    const x0 = P.x + NINJA_REACH;
-    const bob = Math.sin(t * 5) * 1.2;
-
-    // waiting in a stance off the running line, then the wind-up while the word is up
-    if (t < P.t2) {
-      const u = smoothstep((t - (P.t1 - 0.15)) / 0.4);
-      const pose = lerpPose(N_STANCE, N_WINDUP, u);
-      pose.y += bob * (1 - u);
-      if (t >= P.t1)
-        this.once("glint", () =>
-          fx.effects.flash("glint", x0 - 18, P.elev + 128, 46, 46, 0.5, 0.3),
-        );
-      // a tremble at the top of the wind-up, waiting for the moment
-      if (u >= 1) pose.nSh += Math.sin(t * 90) * 0.02;
-      return { pose, x: x0, z: ENEMY_Z, visible: true };
-    }
-
-    // stepping in with the cut as the runner arrives
-    if (t < P.hitT) {
-      const u = (t - P.t2) / (P.hitT - P.t2);
-      return {
-        pose: lerpPose(N_WINDUP, N_SLASH, smoothstep(u)),
-        x: x0 - STEP * easeOut(u),
-        z: lerp(ENEMY_Z, LUNGE_Z, smoothstep(u)),
-        visible: true,
-      };
-    }
-
-    const since = t - P.hitT;
-    const back = lerp(LUNGE_Z, ENEMY_Z, smoothstep(since / 0.5));
-    if (state === "missed") {
-      // the cut landed: it follows through, then settles back on guard where it stands
-      const pose =
-        since < 0.25
-          ? lerpPose(N_SLASH, N_FOLLOW, smoothstep(since / 0.12))
-          : lerpPose(N_FOLLOW, N_STANCE, smoothstep((since - 0.25) / 0.45));
-      return { pose, x: x0 - STEP, z: back, visible: true };
-    }
-    if (parry === "deflect") {
-      // knocked off its feet: reels, then goes down flat on its back and stays there
-      const pushed = x0 - STEP + 46 * easeOut(clamp(since / 0.35, 0, 1));
-      if (since < 0.3)
-        return {
-          pose: lerpPose(N_SLASH, N_REEL, smoothstep(since / 0.12)),
-          x: pushed,
-          z: back,
-          visible: true,
-        };
-      const fall = smoothstep((since - 0.3) / 0.3);
-      const pose = lerpPose(N_REEL, N_DOWN, fall);
-      if (fall >= 1)
-        this.once("down", () => fx.effects.dust(pushed - 30, P.elev, 6, 1));
-      return {
-        pose,
-        x: pushed + 14 * fall,
-        z: back,
-        visible: true,
-        grounded: false,
-      };
-    }
-    // blocked: it reels a step, shakes it off and comes back to guard
-    const pose =
-      since < 0.35
-        ? lerpPose(N_SLASH, N_BLOCKED, smoothstep(since / 0.12))
-        : lerpPose(N_BLOCKED, N_STANCE, smoothstep((since - 0.35) / 0.5));
-    if (since > 0.35 && since < 1.1)
-      pose.head +=
-        0.2 * Math.sin((since - 0.35) * 16) * (1 - (since - 0.35) / 0.75);
-    return {
-      pose,
-      x: x0 - STEP + 26 * easeOut(clamp(since / 0.3, 0, 1)),
-      z: back,
-      visible: true,
-    };
-  }
-
-  private brawler(t: number, state: string, fx: FxCtx): State {
-    const S = this.slot;
-    const x1 = S.x + STRIKE_REACH;
-    const bounce = Math.abs(Math.sin(t * 6)) * 2.5;
-
-    // bouncing on its toes, then cocking the bat while the word is up
-    if (t < S.hitT - 0.1 || (state !== "done" && state !== "missed")) {
-      const u = smoothstep((t - (S.t1 - 0.1)) / 0.4);
-      const pose = lerpPose(B_IDLE, B_WINDUP, u);
-      pose.y += bounce * (1 - u);
-      return { pose, x: x1, z: ENEMY_Z + 8, visible: true };
-    }
-
-    const since = t - S.hitT;
-    if (state === "done") {
-      // already cut: a beat of stillness, then it drops and vanishes in ink
-      const fall = smoothstep((since - 0.14) / 0.3);
-      const pose = lerpPose(B_WINDUP, { ...B_WINDUP, ...B_FALLEN }, fall);
-      pose.y = lerp(B_WINDUP.y, 16, fall);
-      if (since > 0.72) {
-        this.once("gone", () => {
-          fx.effects.ink(x1 - 20, S.elev + 14, 12, 2);
-          fx.effects.smoke(x1 - 20, S.elev);
-        });
-        return { pose, x: x1, z: ENEMY_Z + 8, visible: false };
-      }
-      return { pose, x: x1, z: ENEMY_Z + 8, visible: true, grounded: false };
-    }
-
-    // missed: it steps in and swings, the runner gets knocked back, it's still standing
-    const swing = smoothstep((since + 0.1) / 0.12);
-    const through = smoothstep((since - 0.04) / 0.16);
-    const settle = smoothstep((since - 0.45) / 0.5);
-    let pose = lerpPose(lerpPose(B_WINDUP, B_SWING, swing), B_THROUGH, through);
-    pose = lerpPose(pose, B_IDLE, settle);
-    pose.y += bounce * settle;
-    const lunge = swing * (1 - settle);
-    return {
-      pose,
-      x: x1 - 18 * lunge,
-      z: lerp(ENEMY_Z + 8, LUNGE_Z, lunge),
-      visible: true,
-    };
   }
 }

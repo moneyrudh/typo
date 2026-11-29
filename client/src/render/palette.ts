@@ -1,4 +1,4 @@
-import type { Biome } from "../game/types";
+import type { Biome, EnemyKind } from "../game/types";
 
 // Risograph-style palettes: a paper colour, a dark ink and a couple of spot inks, plus a
 // handful of material tints mixed from them for the 3D scene.
@@ -36,7 +36,7 @@ export type Palette = {
   skyline: [number, number];
   hero: Outfit;
   /** What the biome's enemies wear. */
-  enemies: Record<"ninja" | "brawler", Outfit>;
+  enemies: Record<EnemyKind, Outfit>;
 };
 
 export const PALETTES: Record<Biome, Palette> = {

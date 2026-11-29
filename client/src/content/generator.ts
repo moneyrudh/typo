@@ -54,7 +54,7 @@ const GRAVITY = 0.15;
 const ENEMY_COUNTS = [1, 2, 2, 3];
 const ENEMY_FROM = 3;
 const MAX_ENEMIES = 3;
-const ENEMIES: ChunkSlot = { obstacles: ["ninja", "brawler"] };
+const ENEMIES: ChunkSlot = { obstacles: (Object.keys(OBSTACLES) as ObstacleKind[]).filter((k) => OBSTACLES[k].draw === "enemy") };
 
 type Uses = Map<ObstacleKind, number>;
 type Levels = [number, number];
@@ -237,7 +237,7 @@ function walk(chunk: Chunk, level: number, range: Levels, uses: Uses, cap: numbe
   return level;
 }
 
-const isFight = (a: Action) => a === "parry" || a === "strike";
+const isFight = (a: Action) => !!ACTIONS[a].fight;
 
 /** Which words (0-based, before the finale) get an enemy: `n` of them, none adjacent. */
 function fightWords(rng: Rng, n: number, regular: number): number[] {

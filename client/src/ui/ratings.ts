@@ -1,4 +1,5 @@
 import type { Action, SlotOutcome } from "../game/types";
+import { MOVE_UI } from "./moveUi";
 
 export const OUTCOME_LABEL: Record<SlotOutcome, string> = {
   perfect: "PERFECT!",
@@ -16,9 +17,7 @@ export const OUTCOME_EMOJI: Record<SlotOutcome, string> = {
   missed: "🟥",
 };
 
-/** What an outcome is called for a word; a parry has its own words (deflect, block, hit). */
+/** What an outcome is called for a word; some moves have their own words (a parry: deflect, block, hit). */
 export function outcomeLabel(action: Action, o: SlotOutcome): string {
-  if (action !== "parry") return OUTCOME_LABEL[o];
-  if (o === "missed") return "HIT!";
-  return o === "perfect" || o === "great" ? "DEFLECT!" : "BLOCK";
+  return MOVE_UI[action]?.labels?.[o] ?? OUTCOME_LABEL[o];
 }
