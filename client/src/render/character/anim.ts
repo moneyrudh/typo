@@ -1,12 +1,13 @@
 import { RUN_SPEED } from "../../config";
 import { clamp, lerp, smoothstep } from "../../engine/math";
-import { ACTIONS, OBSTACLES, PLATFORM_H } from "../../game/actions";
+import { ACTIONS, OBSTACLES, PLATFORM_H, type ObstacleSpec } from "../../game/actions";
 import type { Motion } from "../../game/motion";
 import type { Action, Slot } from "../../game/types";
 import { applyIK, lerpPose, NEUTRAL, sample, track, type IKSet, type Pose, type Track } from "./pose";
 
 // Pose library: run cycle, one keyframed track per action and per crash, plus the
 // contact targets (hands on rails and ledges, feet on walls) that IK pins in place.
+// MOVE_ANIMS at the bottom ties each move to its tracks and shaping.
 
 const TAU = Math.PI * 2;
 const LAG_DECAY = 0.45; // seconds for the runner to catch back up after a stall
@@ -163,6 +164,109 @@ const FACEPLANT = track([
   [1, { pitch: 0, spine: 0.3, head: -0.2, nHip: 0.1, nKnee: -0.8, fHip: 0.6, fKnee: -1.2, nSh: 0.2, fSh: -0.2, x: -40 }],
 ]);
 
+// ---------- the move registry (animation side) ----------
+
+/** What a move's shaping functions know about the obstacle it is clearing. */
+type MoveCtx = {
+  slot: Slot;
+  spec: ObstacleSpec;
+  /** Height change over the move. */
+  dElev: number;
+  /** Obstacle contact point relative to the runner's timeline position. */
+  rel: number;
+};
+
+/**
+ * One entry per move: its keyframed track and crash track, plus optional shaping that
+ * depends on the obstacle (trajectories, IK contacts for hands and feet). `exitX` /
+ * `crashExitX` are extra runner-space offsets at the end of the move beyond the track's
+ * own last x (for moves animated relative to a wall).
+ */
+type MoveAnim = {
+  track: Track;
+  crash: Track;
+  shape?(pose: Pose, p: number, c: MoveCtx, ik: IKSet): void;
+  crashShape?(pose: Pose, p: number, c: MoveCtx): void;
+  exitX?: number;
+  crashExitX?: number;
+};
+
+/** Window weight: rises over [a, a+ai], falls over [b, b+bo]. */
+const hold = (p: number, a: number, ai: number, b: number, bo: number) =>
+  smoothstep((p - a) / ai) * (1 - smoothstep((p - b) / bo));
+
+export const MOVE_ANIMS: Record<Action, MoveAnim> = {
+  jump: {
+    track: JUMP,
+    crash: TRIP_ROLL,
+    shape(pose, p, c) {
+      // a parabola that clears the obstacle's top, then settles into the landing
+      const H = c.spec.height + 6;
+      const q = clamp(p / 0.9, 0, 1);
+      pose.y = lerp(43, 38, smoothstep((p - 0.8) / 0.15)) + H * 4 * q * (1 - q);
+    },
+  },
+  slide: {
+    track: SLIDE,
+    crash: BONK_BACK,
+    shape(pose, p, _c, ik) {
+      ik.handF = { x: pose.x - 30, y: 1, w: hold(p, 0.18, 0.08, 0.72, 0.08) };
+    },
+  },
+  vault: {
+    track: VAULT,
+    crash: TRIP_ROLL,
+    shape(_pose, p, c, ik) {
+      const w = hold(p, 0.28, 0.07, 0.56, 0.07);
+      ik.handN = { x: c.rel + 3, y: c.spec.height + 1, w };
+      ik.handF = { x: c.rel - 3, y: c.spec.height + 1, w };
+    },
+  },
+  climb: {
+    track: CLIMB,
+    crash: SPLAT,
+    exitX: climbWallRel(1),
+    crashExitX: -SPLAT_WALL_SPEED,
+    shape(pose, p, c, ik) {
+      const wall = climbWallRel(p);
+      pose.x += wall;
+      ik.footN = { x: wall - 3, y: 26, w: hold(p, 0.28, 0.05, 0.5, 0.08) };
+      const hands = hold(p, 0.38, 0.05, 0.74, 0.06);
+      ik.handN = { x: wall + 5, y: c.spec.height + 1, w: hands };
+      ik.handF = { x: wall + 3, y: c.spec.height + 1, w: hands };
+      const footLedge = hold(p, 0.63, 0.04, 0.8, 0.05);
+      if (footLedge > 0) ik.footN = { x: wall + 16, y: c.spec.height, w: footLedge };
+    },
+    crashShape(pose, p) {
+      pose.x += -SPLAT_WALL_SPEED * p;
+    },
+  },
+  drop: {
+    track: DROP,
+    crash: FACEPLANT,
+    shape(pose, p, { dElev }, ik) {
+      // small hop off the edge, accelerate down, absorb in a deep crouch, rise
+      if (p >= 0.2 && p < 0.52) {
+        const f = (p - 0.2) / 0.32;
+        pose.y = lerp(46, dElev + 40, f * f);
+      } else if (p >= 0.52) {
+        pose.y =
+          dElev + (p < 0.62 ? lerp(40, 22, smoothstep((p - 0.52) / 0.1)) : lerp(22, 42, smoothstep((p - 0.62) / 0.38)));
+      }
+      const hand = hold(p, 0.56, 0.05, 0.72, 0.06);
+      ik.handN = { x: pose.x + 24, y: dElev + 1, w: hand };
+      ik.handF = { x: pose.x + 20, y: dElev + 1, w: hand * 0.8 };
+    },
+    crashShape(pose, p, { dElev }) {
+      // tumble off the edge and land flat
+      const fall = clamp(p / 0.36, 0, 1);
+      if (p < 0.38) pose.y = lerp(42, dElev + 8, fall * fall);
+      else if (p < 0.6) pose.y = dElev + 8;
+      else pose.y = dElev + lerp(8, 42, smoothstep((p - 0.6) / 0.4));
+    },
+  },
+};
+
 // ---------- evaluation ----------
 
 export type Evaluated = {
@@ -173,27 +277,8 @@ export type Evaluated = {
 
 /** How far the runner trails its timeline position at the end of a move. */
 function exitLag(slot: Slot, crashed: boolean): number {
-  if (crashed) {
-    const end = crashTrack(slot.action).poses.at(-1)!;
-    return slot.action === "climb" ? end.x - SPLAT_WALL_SPEED : end.x;
-  }
-  const end = ACTION_TRACKS[slot.action].poses.at(-1)!;
-  return slot.action === "climb" ? end.x + climbWallRel(1) : end.x;
-}
-
-const ACTION_TRACKS: Record<Action, Track> = { jump: JUMP, slide: SLIDE, vault: VAULT, climb: CLIMB, drop: DROP };
-
-function crashTrack(action: Action): Track {
-  switch (action) {
-    case "slide":
-      return BONK_BACK;
-    case "climb":
-      return SPLAT;
-    case "drop":
-      return FACEPLANT;
-    default:
-      return TRIP_ROLL;
-  }
+  const a = MOVE_ANIMS[slot.action];
+  return crashed ? a.crash.poses.at(-1)!.x + (a.crashExitX ?? 0) : a.track.poses.at(-1)!.x + (a.exitX ?? 0);
 }
 
 /** Blend weight of an action over the run cycle: quick ease in, ease out at the end. */
@@ -210,84 +295,26 @@ export function evaluate(m: Motion, phase: number, gameT: number): Evaluated {
 
   const { slot, p } = m;
   const crashed = m.kind === "crash";
-  const tr = crashed ? crashTrack(slot.action) : ACTION_TRACKS[slot.action];
-  let pose = sample(tr, p);
-  const ik: IKSet = {};
-  const spec = OBSTACLES[slot.obstacle];
-  const dElev = slot.toElev - slot.elev;
-
-  if (!crashed) {
-    // Obstacle contact point relative to the runner's timeline position.
-    const rel = RUN_SPEED * slot.actionDur * (ACTIONS[slot.action].contact - p);
-    switch (slot.action) {
-      case "jump": {
-        const H = spec.height + 6;
-        const q = clamp(p / 0.9, 0, 1);
-        pose.y = lerp(43, 38, smoothstep((p - 0.8) / 0.15)) + H * 4 * q * (1 - q);
-        break;
-      }
-      case "slide": {
-        const w = smoothstep((p - 0.18) / 0.08) * (1 - smoothstep((p - 0.72) / 0.08));
-        ik.handF = { x: pose.x - 30, y: 1, w };
-        break;
-      }
-      case "vault": {
-        const w = smoothstep((p - 0.28) / 0.07) * (1 - smoothstep((p - 0.56) / 0.07));
-        ik.handN = { x: rel + 3, y: spec.height + 1, w };
-        ik.handF = { x: rel - 3, y: spec.height + 1, w };
-        break;
-      }
-      case "climb": {
-        pose.x += climbWallRel(p);
-        const wall = climbWallRel(p);
-        const footWall = smoothstep((p - 0.28) / 0.05) * (1 - smoothstep((p - 0.5) / 0.08));
-        ik.footN = { x: wall - 3, y: 26, w: footWall };
-        const hands = smoothstep((p - 0.38) / 0.05) * (1 - smoothstep((p - 0.74) / 0.06));
-        ik.handN = { x: wall + 5, y: spec.height + 1, w: hands };
-        ik.handF = { x: wall + 3, y: spec.height + 1, w: hands };
-        const footLedge = smoothstep((p - 0.63) / 0.04) * (1 - smoothstep((p - 0.8) / 0.05));
-        ik.footN = footLedge > 0 ? { x: wall + 16, y: spec.height, w: footLedge } : ik.footN;
-        break;
-      }
-      case "drop": {
-        // Small hop off the edge, accelerate down, absorb in a deep crouch, rise.
-        if (p >= 0.2 && p < 0.52) {
-          const f = (p - 0.2) / 0.32;
-          pose.y = lerp(46, dElev + 40, f * f);
-        } else if (p >= 0.52) {
-          pose.y =
-            dElev +
-            (p < 0.62
-              ? lerp(40, 22, smoothstep((p - 0.52) / 0.1))
-              : lerp(22, 42, smoothstep((p - 0.62) / 0.38)));
-        }
-        const hand = smoothstep((p - 0.56) / 0.05) * (1 - smoothstep((p - 0.72) / 0.06));
-        ik.handN = { x: pose.x + 24, y: dElev + 1, w: hand };
-        ik.handF = { x: pose.x + 20, y: dElev + 1, w: hand * 0.8 };
-        break;
-      }
-    }
-    pose = applyIK(pose, ik);
+  const anim = MOVE_ANIMS[slot.action];
+  let pose = sample(crashed ? anim.crash : anim.track, p);
+  const ctx: MoveCtx = {
+    slot,
+    spec: OBSTACLES[slot.obstacle],
+    dElev: slot.toElev - slot.elev,
+    rel: RUN_SPEED * slot.actionDur * (ACTIONS[slot.action].contact - p),
+  };
+  if (crashed) {
+    anim.crashShape?.(pose, p, ctx);
   } else {
-    switch (slot.action) {
-      case "climb":
-        pose.x += -SPLAT_WALL_SPEED * p;
-        break;
-      case "drop": {
-        // Tumble off the edge and land flat.
-        const fall = clamp(p / 0.36, 0, 1);
-        if (p < 0.38) pose.y = lerp(42, dElev + 8, fall * fall);
-        else if (p < 0.6) pose.y = dElev + 8;
-        else pose.y = dElev + lerp(8, 42, smoothstep((p - 0.6) / 0.4));
-        break;
-      }
-    }
+    const ik: IKSet = {};
+    anim.shape?.(pose, p, ctx, ik);
+    pose = applyIK(pose, ik);
   }
 
   // Blend with the run cycle at both ends so moves flow in and out of running.
   const run = runPose(phase, 0);
   if (p > 0.5) {
-    run.y += dElev;
+    run.y += ctx.dElev;
     run.x = exitLag(slot, crashed);
   }
   pose.pitch = wrapAngle(pose.pitch);

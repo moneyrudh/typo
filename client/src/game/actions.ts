@@ -1,5 +1,10 @@
 import type { Action, ObstacleKind } from "./types";
 
+// The move registry (game side): how long each move takes, when it reaches its obstacle,
+// and how it changes the runner's height. A new move is one entry here, its words in
+// content/words.ts, and its animation + effects in render/character/anim.ts and
+// render/moveFx.ts.
+
 export type ActionSpec = {
   /** Game-seconds the move takes, starting at t2. */
   duration: number;
@@ -7,18 +12,22 @@ export type ActionSpec = {
   contact: number;
   /** Game-seconds the crash + recovery takes, starting at the contact point. */
   crashDur: number;
+  /** Levels the move takes the runner up (+) or down (-); a crash ends up there too. */
+  rise: number;
 };
 
 export const ACTIONS: Record<Action, ActionSpec> = {
-  jump: { duration: 0.66, contact: 0.5, crashDur: 0.6 },
-  slide: { duration: 0.85, contact: 0.5, crashDur: 0.75 },
-  vault: { duration: 0.64, contact: 0.5, crashDur: 0.6 },
-  climb: { duration: 1.0, contact: 0.3, crashDur: 0.95 },
-  drop: { duration: 0.75, contact: 0.12, crashDur: 0.8 },
+  jump: { duration: 0.66, contact: 0.5, crashDur: 0.6, rise: 0 },
+  slide: { duration: 0.85, contact: 0.5, crashDur: 0.75, rise: 0 },
+  vault: { duration: 0.64, contact: 0.5, crashDur: 0.6, rise: 0 },
+  climb: { duration: 1.0, contact: 0.3, crashDur: 0.95, rise: 1 },
+  drop: { duration: 0.75, contact: 0.12, crashDur: 0.8, rise: -1 },
 };
 
-/** Height of raised platforms, in world units. */
+/** Height of one level (a raised platform), in world units. */
 export const PLATFORM_H = 84;
+/** Highest level the course goes to (0 = street). */
+export const MAX_LEVEL = 1;
 
 export type ObstacleSpec = {
   action: Action;

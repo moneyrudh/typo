@@ -18,6 +18,7 @@ import { lowestSole } from "./character/pose";
 import { Rig } from "./character/rig";
 import { Scarf } from "./character/scarf";
 import { Effects } from "./effects";
+import { MOVE_FX, type FxCtx } from "./moveFx";
 import { makeTextures, setOutlineFog, type Textures } from "./materials";
 import { makeObstacle, makePlatform, type ObstacleView } from "./obstacles";
 import { SkinBook } from "./skins";
@@ -31,9 +32,6 @@ const CAM_Y = 281; // camera sits above and looks slightly down so box tops read
 const LOOK_Y = 159;
 const RUNNER_LEAD = (FRAME_W / 2 - RUNNER_SCREEN_X) * 1.02;
 const STRIDE_HZ = 1.5;
-
-/** Effect beats fired once when an action/crash passes a point in its timeline. */
-type Beat = { p: number; fire: (s: Slot, x: number, y: number) => void };
 
 export class Scene {
   private three = new ThreeScene();
@@ -55,7 +53,8 @@ export class Scene {
   private shake = 0;
   private fired = new Set<string>();
   private prev?: Motion;
-  private slideDust = 0;
+  private trailT = 0;
+  private fx!: FxCtx;
 
   private constructor(private readonly riso: RisoRenderer) {
     this.three.add(this.worldRoot);
@@ -123,6 +122,7 @@ export class Scene {
     ];
     for (const [scarf] of this.scarves) this.worldRoot.add(scarf.group);
     this.effects = new Effects(pal);
+    this.fx = { effects: this.effects, shake: (n) => (this.shake = n) };
     this.worldRoot.add(this.effects.group);
     this.reset();
   }
@@ -143,60 +143,13 @@ export class Scene {
       o.group.visible = false;
       this.effects.crash(slot.x, slot.elev, o.debris, slot.elev);
       this.shake = 0.3;
-    } else if (slot.action === "climb") {
-      this.effects.cloud(slot.x - 10, slot.elev + 30, 0.6);
-      this.effects.text(slot.x + 30, slot.elev + 120, "SPLAT!");
-      this.shake = 0.3;
+    } else {
+      MOVE_FX[slot.action].impact?.(this.fx, slot);
     }
   }
 
   onAction(slot: Slot) {
     this.effects.dust(RUN_SPEED * slot.t2, slot.elev, 4, 0.8);
-  }
-
-  private beats(m: Motion): Beat[] {
-    if (m.kind === "action") {
-      switch (m.slot.action) {
-        case "vault":
-          return [{ p: 0.3, fire: (s) => this.effects.dust(s.x, s.elev + 42, 3, 0.4) }];
-        case "climb":
-          return [
-            { p: 0.32, fire: (s) => this.effects.dust(s.x - 4, s.elev + 26, 3, 0.4) },
-            { p: 0.4, fire: (s) => this.effects.dust(s.x + 4, s.toElev, 4, 0.5) },
-          ];
-        case "drop":
-          return [{ p: 0.53, fire: (_s, x, y) => this.effects.dust(x, y, 8, 1.2) }];
-        default:
-          return [];
-      }
-    }
-    if (m.kind === "crash") {
-      switch (m.slot.action) {
-        case "climb":
-          return [
-            {
-              p: 0.44,
-              fire: (s, x) => this.effects.cloud(x + 10, s.elev + 40, 1.4),
-            },
-          ];
-        case "drop":
-          return [
-            {
-              p: 0.38,
-              fire: (_s, x, y) => {
-                this.effects.cloud(x + 10, y, 0.7);
-                this.effects.text(x + 20, y + 100, "OOF!");
-                this.shake = 0.25;
-              },
-            },
-          ];
-        case "slide":
-          return [{ p: 0.38, fire: (_s, x, y) => this.effects.dust(x - 10, y, 7, 1) }];
-        default:
-          return [{ p: 0.4, fire: (_s, x, y) => this.effects.dust(x, y, 5, 0.9) }];
-      }
-    }
-    return [];
   }
 
   update(session: Session, realDt: number, gameDt: number) {
@@ -215,11 +168,12 @@ export class Scene {
 
     // one-shot effect beats
     if (m.kind !== "run") {
-      for (const b of this.beats(m)) {
+      const mfx = MOVE_FX[m.slot.action];
+      for (const b of (m.kind === "action" ? mfx.beats : mfx.crashBeats) ?? []) {
         const key = `${m.kind}:${m.slot.index}:${b.p}`;
         if (m.p >= b.p && !this.fired.has(key)) {
           this.fired.add(key);
-          b.fire(m.slot, px, groundY);
+          b.fire(this.fx, m.slot, px, groundY);
         }
       }
     }
@@ -227,11 +181,12 @@ export class Scene {
     if (this.prev && this.prev.kind !== "run" && m.kind === "run") {
       this.effects.dust(px, m.elev, 5, 0.8);
     }
-    if (m.kind === "action" && m.slot.action === "slide" && m.p > 0.2 && m.p < 0.75) {
-      this.slideDust += gameDt;
-      if (this.slideDust > 0.05) {
-        this.slideDust = 0;
-        this.effects.dust(px + 18, m.slot.elev, 1, 0.6);
+    const trail = m.kind === "action" ? MOVE_FX[m.slot.action].trail : undefined;
+    if (m.kind === "action" && trail && m.p > trail.p0 && m.p < trail.p1) {
+      this.trailT += gameDt;
+      if (this.trailT > trail.every) {
+        this.trailT = 0;
+        trail.fire(this.fx, m.slot, px);
       }
     }
     this.prev = m;

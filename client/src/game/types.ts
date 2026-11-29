@@ -41,6 +41,9 @@ export type Slot = {
   skin: number;
 };
 
+/** One piece of the ground profile: height y0 at x0 rising/falling linearly to y1 at x1. */
+export type Ground = { x0: number; x1: number; y0: number; y1: number };
+
 /** A raised block the runner climbs onto and later drops off. */
 export type Platform = {
   x0: number;
@@ -55,6 +58,8 @@ export type DailyMap = {
   day: number; // daily #, 1 = launch day
   biome: Biome;
   slots: Slot[];
+  /** Ground height along the course (see game/terrain.ts). */
+  terrain: Ground[];
   platforms: Platform[];
   /** Game time at which the run is over. */
   endT: number;
