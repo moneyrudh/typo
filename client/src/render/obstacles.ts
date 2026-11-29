@@ -65,6 +65,10 @@ export function makeObstacle(
   const spec = OBSTACLES[kind];
 
   switch (kind) {
+    case "ninja":
+    case "opening":
+      // enemies are drawn and animated by render/enemy.ts
+      return { group: g, debris: [] };
     case "crate": {
       const look = skins.crate(skin);
       const mat = toon(0xffffff, look.tex);

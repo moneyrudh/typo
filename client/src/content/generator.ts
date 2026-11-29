@@ -11,13 +11,13 @@ import {
 import { createRng, type Rng } from "../engine/rng";
 import { ACTIONS, OBSTACLES, PLATFORM_H } from "../game/actions";
 import { buildTerrain, platformsFrom, type Stairs } from "../game/terrain";
-import type { Action, Biome, DailyMap, ObstacleKind, Slot } from "../game/types";
+import type { Action, Biome, DailyMap, Encounter, ObstacleKind, Slot } from "../game/types";
 import { BIOMES } from "./biomes";
-import { CHUNKS, isStairs, LENGTH_BY_DIFFICULTY, wordCount, type Chunk, type ChunkSlot } from "./chunks";
+import { CHUNKS, ENCOUNTER, isStairs, LENGTH_BY_DIFFICULTY, wordCount, type Chunk, type ChunkSlot } from "./chunks";
 import { assignSkins } from "./skins";
 import { poolFor, TRICKY } from "./words";
 
-const CONTENT_VERSION = 3;
+const CONTENT_VERSION = 4;
 const FIRST_SLOT_GAME = 1.4; // run-up before the first word
 
 type SlotPlan = { obstacle: ObstacleKind; action: Action; word: string; tricky: boolean; lead: number };
@@ -43,6 +43,8 @@ const FINALE_OBSTACLES: Partial<Record<Action, ChunkSlot>> = {
 const REPEAT_CAPS = [1, 2, 3, Infinity];
 /** Chance per level above the street of steering the next chunk back down. */
 const GRAVITY = 0.15;
+/** Word number (0-based) around which the run's enemy fight starts. */
+const ENCOUNTER_AT: [number, number] = [7, 11];
 
 type Uses = Map<ObstacleKind, number>;
 type Levels = [number, number];
@@ -74,7 +76,11 @@ export function generateDailyMap(date: string): DailyMap {
   // Own stream, so adding skins never changes which words a day gets.
   assignSkins(createRng(`typo:${date}:skins`), slots, platforms);
 
-  return { date, day: dayNumber(date), biome, slots, terrain, platforms, endT };
+  const encounters: Encounter[] = slots
+    .filter((s) => s.obstacle === "ninja")
+    .map((s) => ({ parry: s.index, strike: s.index + 1 }));
+
+  return { date, day: dayNumber(date), biome, slots, terrain, platforms, encounters, endT };
 }
 
 /**
@@ -105,7 +111,21 @@ function planSlots(rng: Rng, biome: Biome): Plan[] {
 
   let level = 0; // 0 = street, 1 = rooftop…
   const regular = WORDS_PER_RUN - 1; // the finale is the last word
+  const fightAt = rng.int(...ENCOUNTER_AT);
+  let fought = false;
   while (words < regular) {
+    if (!fought && words >= fightAt) {
+      fought = true;
+      for (const cs of ENCOUNTER.slots as ChunkSlot[]) {
+        const obstacle = cs.obstacles[0];
+        const action = OBSTACLES[obstacle].action;
+        const word = pickWord(rng, poolFor(action, biome), LENGTH_BY_DIFFICULTY[ENCOUNTER.difficulty], used);
+        plans.push({ obstacle, action, word, tricky: false, lead: cs.lead ?? 0 });
+        words++;
+      }
+      prevChunk = ENCOUNTER;
+      continue;
+    }
     const progress = words / regular;
     const want = progress < 0.25 ? 1 : progress < 0.6 ? 2 : 3;
     // Chunks that fit exactly into the words left (so every run has the same count) and

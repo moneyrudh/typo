@@ -35,6 +35,8 @@ export type Palette = {
   farBuildings: number[];
   skyline: [number, number];
   hero: Outfit;
+  /** The biome's enemy (city: a rooftop ninja). */
+  enemy: Outfit;
 };
 
 export const PALETTES: Record<Biome, Palette> = {
@@ -67,6 +69,16 @@ export const PALETTES: Record<Biome, Palette> = {
       scarf: 0xff4f6d,
       hair: 0x1d1a26,
       gloves: 0x231f2b,
+    },
+    enemy: {
+      jacket: 0x463f5c, // gi, kept lighter than the ink so it never reads as a hole
+      trim: 0xff4f6d, // sash, lapels
+      pants: 0x3b3550,
+      boots: 0x564e6e, // tabi
+      soles: 0x231f2b,
+      scarf: 0xff4f6d, // headband
+      hair: 0x3b3550, // hood + mask
+      gloves: 0x564e6e,
     },
   },
 };

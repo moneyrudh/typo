@@ -1,6 +1,8 @@
 import {
+  BLOCK_POINTS,
   CLEAR_POINTS,
   MIN_CLEAR_POINTS,
+  PARRY_ZONE_REAL,
   SLOWMO_EXIT_REAL,
   SLOWMO_RAMP_GAME,
   SPEED_POINTS,
@@ -22,7 +24,12 @@ export type SlotRun = {
   score: number; // 0..1
   rating: Rating | null;
   crashed: boolean;
+  /** Parry slots: how the last letter landed (null until the word is typed). */
+  parry: ParryResult | null;
 };
+
+/** A deflect is the last letter pressed just before the blade lands; earlier is a block. */
+export type ParryResult = "deflect" | "block";
 
 const RATINGS: Rating[] = ["perfect", "great", "nice", "phew"];
 const PERFECT_BAND = 0.4; // fraction of the window
@@ -38,6 +45,11 @@ export function wordPoints(usedFraction: number, wrongKeys: number): number {
   const speed = Math.min(1, Math.max(0, (1 - usedFraction) / (1 - PERFECT_BAND)));
   const pts = CLEAR_POINTS + SPEED_POINTS * speed - TYPO_PENALTY * wrongKeys;
   return Math.max(MIN_CLEAR_POINTS, pts);
+}
+
+/** Deflect rates like a perfect word and a block like a nice one; a typo costs one tier. */
+function parryRating(p: ParryResult, wrongKeys: number): Rating {
+  return RATINGS[(p === "deflect" ? 0 : 2) + (wrongKeys > 0 ? 1 : 0)];
 }
 
 export type Results = {
@@ -80,6 +92,7 @@ export class Session {
   bestCombo = 0;
   finished = false;
   paused = false;
+  private frozen = 0; // real seconds of hit-stop left
   private cursor = 0; // first slot not yet resolved at t2
 
   constructor(
@@ -97,6 +110,7 @@ export class Session {
       score: 0,
       rating: null,
       crashed: false,
+      parry: null,
     }));
   }
 
@@ -120,8 +134,20 @@ export class Session {
     return Math.max(0, 1 - (this.realT - r.activatedReal) / s.windowReal);
   }
 
+  /**
+   * Hit-stop: hold the whole game still for a moment (a perfect deflect). Only called
+   * between windows, and the clock stops with it, so no window loses time.
+   */
+  freeze(realSec: number) {
+    this.frozen = Math.max(this.frozen, realSec);
+  }
+
   update(realDt: number): number {
     if (this.finished || this.paused) return 0;
+    if (this.frozen > 0) {
+      this.frozen -= realDt;
+      return 0;
+    }
     this.realT += realDt;
     const before = this.gameT;
     const s = this.current;
@@ -214,8 +240,15 @@ export class Session {
     r.state = "typed";
     r.completedReal = this.realT;
     const used = this.realT - r.activatedReal;
-    r.rating = rateWord(used / s.windowReal, r.wrongKeys);
-    r.score = wordPoints(used / s.windowReal, r.wrongKeys);
+    if (s.action === "parry") {
+      // timing, not speed: only when the last letter lands counts
+      r.parry = s.windowReal - used <= PARRY_ZONE_REAL ? "deflect" : "block";
+      r.rating = parryRating(r.parry, r.wrongKeys);
+      r.score = Math.max(MIN_CLEAR_POINTS, (r.parry === "deflect" ? 1 : BLOCK_POINTS) - TYPO_PENALTY * r.wrongKeys);
+    } else {
+      r.rating = rateWord(used / s.windowReal, r.wrongKeys);
+      r.score = wordPoints(used / s.windowReal, r.wrongKeys);
+    }
     this.score += r.score;
 
     if (r.wrongKeys === 0) {
@@ -248,7 +281,9 @@ export class Session {
         reactionSum += r.firstKeyReal - r.activatedReal;
         reactions++;
       }
-      if ((r.state === "typed" || r.state === "done") && r.firstKeyReal !== null) {
+      // parries wait on purpose for the last letter, so they don't count towards wpm
+      const timed = this.map.slots[i].action !== "parry";
+      if ((r.state === "typed" || r.state === "done") && r.firstKeyReal !== null && timed) {
         // from the first key, so a slow start shows up in reaction time, not in wpm
         letters += this.map.slots[i].word.length;
         typingSec += r.completedReal - r.firstKeyReal;

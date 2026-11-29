@@ -1,4 +1,13 @@
-export type Action = "jump" | "slide" | "vault" | "climb" | "drop" | "leap" | "wallrun";
+export type Action =
+  | "jump"
+  | "slide"
+  | "vault"
+  | "climb"
+  | "drop"
+  | "leap"
+  | "wallrun"
+  | "parry" // block an enemy's attack: timing, not speed (see game/session.ts)
+  | "strike"; // hit an enemy left open
 
 export type ObstacleKind =
   | "crate"
@@ -11,7 +20,9 @@ export type ObstacleKind =
   | "ledge" // wall face of a raised platform (climb)
   | "edge" // end of a raised platform (drop)
   | "gap" // gap between rooftops (leap)
-  | "wallgap"; // wide gap with a wall behind it to run along (wallrun)
+  | "wallgap" // wide gap with a wall behind it to run along (wallrun)
+  | "ninja" // a rooftop ninja swinging at the runner (parry)
+  | "opening"; // the same ninja after the exchange, guard open (strike)
 
 export type Biome = "city";
 
@@ -55,6 +66,9 @@ export type Platform = {
   skins: number[];
 };
 
+/** One enemy: it attacks (a parry slot), then is open to a strike (the next slot). */
+export type Encounter = { parry: number; strike: number };
+
 export type DailyMap = {
   date: string; // YYYY-MM-DD
   day: number; // daily #, 1 = launch day
@@ -63,6 +77,8 @@ export type DailyMap = {
   /** Ground height along the course (see game/terrain.ts). */
   terrain: Ground[];
   platforms: Platform[];
+  /** Enemy fights: the slot index of the enemy's attack and of the runner's strike after it. */
+  encounters: Encounter[];
   /** Game time at which the run is over. */
   endT: number;
 };

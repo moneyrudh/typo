@@ -97,6 +97,17 @@ export const CHUNKS: Chunk[] = [
   { id: "roof_dash", biomes: ["city"], difficulty: 3, slots: [ROOF_JUMP, { obstacles: ["beam"] }, GAP, DOWN] },
 ];
 
+/**
+ * An enemy fight, placed once per run around the middle (not picked like other chunks):
+ * the ninja attacks (parry), then is left open (strike). Flat ground, any level.
+ */
+export const ENCOUNTER: Chunk = {
+  id: "ninja",
+  biomes: ["city"],
+  difficulty: 2,
+  slots: [{ obstacles: ["ninja"], lead: 0.35 }, { obstacles: ["opening"], lead: 0.1 }],
+};
+
 /** Word length range used for each chunk difficulty. */
 export const LENGTH_BY_DIFFICULTY: Record<1 | 2 | 3, [number, number]> = {
   1: [2, 5],

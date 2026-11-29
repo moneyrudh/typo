@@ -169,6 +169,12 @@ body {
 #word-tag:empty {
   display: none;
 }
+#word-tag .blade {
+  width: 22px;
+  height: 11px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
 #word-letters {
   font-family: var(--ui);
   font-weight: 700;
@@ -203,6 +209,7 @@ body {
   font-size: 36px;
 }
 #word-timer {
+  position: relative;
   margin-top: 8px;
   height: 8px;
   border: 2.5px solid var(--ink);
@@ -217,6 +224,58 @@ body {
 }
 #word-timer-fill.low {
   background: var(--spot-b);
+}
+/* parry: the bar charges towards a mark at the right end; the deflect zone sits before it */
+#word-timer-zone {
+  display: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  border-left: 2.5px solid var(--ink);
+  background: repeating-linear-gradient(-45deg, var(--spot-a) 0 4px, var(--paper) 4px 7px);
+}
+#word.parry #word-timer-zone {
+  display: block;
+}
+#word-timer-zone.now {
+  background: var(--spot-a);
+  animation: zone-pulse 0.16s steps(1) infinite alternate;
+}
+@keyframes zone-pulse {
+  to {
+    background: #fff;
+  }
+}
+
+/* fights: a red ink plate with a blade tag */
+#word.combat {
+  background: var(--spot-b);
+  box-shadow: 5px 4px 0 var(--ink);
+}
+#word.combat #word-letters .l {
+  color: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+#word.combat #word-letters .l.correct {
+  color: var(--ink);
+}
+#word.combat #word-letters .l.wrong {
+  color: var(--paper);
+  text-decoration-color: var(--paper);
+}
+#word.combat #word-letters .l.caret::before {
+  background: var(--ink);
+}
+/* a parry's last letter is the deflect: it glows and waits */
+#word.parry #word-letters .l.last {
+  color: var(--spot-a);
+  -webkit-text-stroke: 1.5px var(--ink);
+  animation: last-glow 0.7s ease-in-out infinite alternate;
+}
+@keyframes last-glow {
+  to {
+    text-shadow: 0 0 10px #fff, 0 0 3px var(--spot-a);
+  }
 }
 
 #popups {

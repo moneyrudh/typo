@@ -12,7 +12,7 @@ export type DayRecord = Results & {
   complete: boolean;
 };
 
-type Store = { v: 1; days: Record<string, DayRecord>; seenHowTo: boolean };
+type Store = { v: 1; days: Record<string, DayRecord>; seenHowTo: boolean; seenParry?: boolean };
 
 const KEY = "typo:history";
 let memory: Store = { v: 1, days: {}, seenHowTo: false };
@@ -53,6 +53,15 @@ export const history = {
   markHowTo() {
     const s = read();
     s.seenHowTo = true;
+    write(s);
+  },
+  /** Whether the player has had a parry yet (the first one comes with a hint). */
+  get seenParry() {
+    return read().seenParry ?? false;
+  },
+  markParry() {
+    const s = read();
+    s.seenParry = true;
     write(s);
   },
 };

@@ -51,6 +51,8 @@ export const SKIN_COUNT: Record<ObstacleKind, number> = {
   edge: 1,
   gap: 1,
   wallgap: 1,
+  ninja: 1,
+  opening: 1,
 };
 
 /** Every string printed on a skin (checked against the word pools). */

@@ -3,6 +3,7 @@ import { clamp, lerp, smoothstep } from "../../engine/math";
 import { ACTIONS, OBSTACLES, PLATFORM_H, type ObstacleSpec } from "../../game/actions";
 import type { Motion } from "../../game/motion";
 import type { Action, Slot } from "../../game/types";
+import { OPEN_REACH } from "../enemy";
 import { applyIK, lerpPose, NEUTRAL, sample, track, type IKSet, type Pose, type Track } from "./pose";
 
 // Pose library: run cycle, one keyframed track per action and per crash, plus the
@@ -158,6 +159,34 @@ const WALLRUN = track([
   [1, { y: 42, spine: 0.3, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, fSh: -0.2, head: -0.2 }],
 ]);
 
+// Parry: the blade comes up into a high guard as the ninja's cut arrives (contact, p = 0.3),
+// the clash knocks it back, then it swings down and the runner runs on. The legs keep the
+// run cycle going (see shape()); x gives a little at the clash.
+const PARRY = track([
+  [0, { y: 42, spine: 0.3 }],
+  [0.16, { spine: 0.15, head: -0.3, nSh: 1.8, nEl: 0.6, nWr: -0.5, fSh: 1.5, fEl: 1.0 }],
+  [0.3, { x: -6, spine: 0.02, chest: -0.05, head: -0.35, nSh: 2.05, nEl: 0.5, nWr: -0.45, fSh: 1.9, fEl: 0.7 }],
+  [0.46, { x: -12, spine: 0.15, chest: 0, head: -0.2, nSh: 2.7, nEl: 0.6, nWr: 0.2, fSh: 1.2, fEl: 1.1 }],
+  [0.72, { x: -8, spine: 0.3, head: -0.2, nSh: 0.9, nEl: 1.1, nWr: -0.3, fSh: -0.3, fEl: 1.3 }],
+  [1, { x: -4, spine: 0.3, nSh: 0.3, nEl: 1.4, nWr: 0, fSh: -0.4, fEl: 1.4 }],
+]);
+
+// Strike, the blink: a low launch, then the runner vanishes (p 0.13 → 0.3, see
+// STRIKE_HIDDEN) and reappears past the ninja in a low finishing pose, blade out, holding
+// still while the world catches up (the "already cut" beat), then rises and runs on.
+const STRIKE = track([
+  [0, { y: 42, spine: 0.3 }],
+  [0.12, { y: 34, spine: 0.85, head: -0.4, nHip: -0.6, nKnee: -0.3, fHip: 1.2, fKnee: -1.6, nSh: -1.1, nEl: 0.5, nWr: -0.2, fSh: 0.9, fEl: 1.2 }],
+  [0.3, { y: 24, spine: 0.75, chest: 0.1, head: -0.15, nHip: 1.35, nKnee: -1.7, nAnkle: 0.3, fHip: -1.0, fKnee: -0.25, fAnkle: 0.4, nSh: 1.55, nEl: 0.1, nWr: -0.9, fSh: -0.7, fEl: 0.5 }],
+  [0.62, { y: 25, spine: 0.72 }],
+  [0.82, { y: 38, spine: 0.45, head: -0.2, nHip: 0.6, nKnee: -1.2, fHip: -0.2, fKnee: -1.0, nSh: 0.6, nEl: 0.9, nWr: -0.3, fSh: 0, fEl: 1.2 }],
+  [1, { y: 42, spine: 0.3, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, nEl: 1.3, nWr: 0, fSh: -0.2, fEl: 1.3 }],
+]);
+/** Part of the strike during which the runner is gone (blinking through the enemy). */
+export const STRIKE_HIDDEN: [number, number] = [0.13, 0.3];
+/** Where the runner reappears, past the enemy, relative to the strike's contact point. */
+export const STRIKE_LAND = OPEN_REACH + 56;
+
 // ---------- crash tracks ----------
 
 const TRIP_ROLL = track([
@@ -216,6 +245,16 @@ const FACEPLANT = track([
   [0.55, { x: -14 }],
   [0.76, { pitch: 0.8, spine: 0.6, nHip: 1.4, nKnee: -2.3, fHip: 1.1, fKnee: -2.2, nSh: 0.6, fSh: 0.4, nEl: 1.0, fEl: 1.0, head: -0.4, x: -26 }],
   [1, { pitch: 0, spine: 0.3, head: -0.2, nHip: 0.1, nKnee: -0.8, fHip: 0.6, fKnee: -1.2, nSh: 0.2, fSh: -0.2, x: -40 }],
+]);
+
+// Took the hit (missed parry): recoil with a hand to the chest, stumble back, recover.
+const SLASHED = track([
+  [0, { y: 42, pitch: -0.25, spine: -0.1, head: 0.3, nSh: 0.9, nEl: 1.6, fSh: -0.6, fEl: 0.8 }],
+  [0.15, { x: -18, pitch: -0.4, spine: -0.3, head: 0.4, nHip: 0.6, nKnee: -0.4, fHip: -0.5, fKnee: -0.3, fSh: -0.9 }],
+  [0.35, { x: -32, y: 38, pitch: -0.2, spine: 0, nHip: -0.4, nKnee: -0.6, fHip: 0.8, fKnee: -1.2, fSh: -0.4 }],
+  [0.55, { x: -40, y: 36, pitch: 0.3, spine: 0.6, head: -0.3, nHip: 0.9, nKnee: -1.4, fHip: -0.3, fKnee: -0.8, nSh: 0.5, nEl: 1.4 }],
+  [0.75, { x: -44, y: 40, pitch: 0, spine: 0.4, nHip: 0.1, nKnee: -0.9, fHip: 0.6, fKnee: -1.3, nSh: 0.2, fSh: 0.3 }],
+  [1, { x: -46, y: 42, spine: 0.3, head: -0.2, nHip: -0.2, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.1, nEl: 1.3, fSh: -0.2, fEl: 1.3 }],
 ]);
 
 // ---------- the move registry (animation side) ----------
@@ -353,7 +392,29 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
     },
     crashShape: gapCrash,
   },
+  parry: {
+    track: PARRY,
+    crash: SLASHED,
+    shape(pose, _p, c) {
+      runLegs(pose, c.phase, 1);
+    },
+  },
+  strike: {
+    track: STRIKE,
+    crash: BONK_BACK,
+    shape(pose, p, c) {
+      // reappear past the enemy and stay put there until the timeline catches up
+      if (p >= STRIKE_HIDDEN[1]) pose.x = Math.max(pose.x, c.rel + STRIKE_LAND);
+    },
+  },
 };
+
+/** Legs (and the stride's bob) from the run cycle, blended in by `w`. */
+function runLegs(pose: Pose, phase: number, w: number) {
+  const run = runPose(phase, 0);
+  pose.y += (run.y - 41) * w;
+  for (const k of ["nHip", "nKnee", "nAnkle", "fHip", "fKnee", "fAnkle"] as const) pose[k] = lerp(pose[k], run[k], w);
+}
 
 /** Shared miss for gap moves: fall short, catch the far ledge, haul up. */
 function gapCrash(pose: Pose, p: number, c: MoveCtx, ik: IKSet) {

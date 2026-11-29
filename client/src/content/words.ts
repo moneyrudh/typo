@@ -36,6 +36,15 @@ export const CORE: Record<Action, string[]> = {
     "run", "dash", "sprint", "race", "rush", "bolt", "zoom", "scamper", "streak", "hurtle",
     "scurry", "careen", "wallrun",
   ],
+  // Catch the enemy's blade on your own.
+  parry: [
+    "parry", "block", "deflect", "fend", "ward", "repel", "guard", "rebuff", "foil",
+  ],
+  // Cut the enemy down while its guard is open.
+  strike: [
+    "strike", "slash", "cut", "cleave", "swipe", "hack", "chop", "slice", "lunge", "thrust",
+    "smite",
+  ],
 };
 
 /** Longer / trickier synonyms, used once per run on the finale obstacle. */

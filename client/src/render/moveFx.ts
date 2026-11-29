@@ -1,13 +1,27 @@
 import type { Vector3 } from "three";
+import type { SlotRun } from "../game/session";
 import type { Action, Slot } from "../game/types";
+import { STRIKE_HIDDEN, STRIKE_LAND } from "./character/anim";
 import type { Effects } from "./effects";
+import { OPEN_REACH } from "./enemy";
 
 // The move registry (effects side): one-shot puffs and lettering timed to points in each
 // move and crash, a continuous trail while a move is underway, and what happens when the
 // runner hits an obstacle that has no mesh to shatter (like a wall).
 
-/** Effects plus a camera shake, so moves can punch the frame. */
-export type FxCtx = { effects: Effects; shake(amount: number): void };
+/** Effects plus ways to punch the whole frame, and a look at how each word went. */
+export type FxCtx = {
+  effects: Effects;
+  shake(amount: number): void;
+  /** Hit-stop: hold the game still for a moment (real seconds). */
+  freeze(sec: number): void;
+  /** Print the frame as a riso negative for `invert` real seconds; split the inks by `split`. */
+  flash(invert: number, split: number): void;
+  /** Push the camera in by `amount` (0..1); it eases back out. */
+  punch(amount: number): void;
+  /** How the player did on a slot (e.g. whether a parry was a deflect or a block). */
+  run(slot: Slot): SlotRun;
+};
 
 /** Fired once when a move / crash passes `p`. `x` is the runner, `y` the ground it lands on. */
 export type Beat = { p: number; fire(fx: FxCtx, s: Slot, x: number, y: number): void };
@@ -36,6 +50,31 @@ const gapCrashBeats: Beat[] = [
   },
   { p: 0.8, fire: (fx, s, x) => fx.effects.dust(x, s.elev, 4, 0.6) },
 ];
+
+/**
+ * Blade meets blade. A perfect deflect gets the full anime moment (ROADMAP §5.6): hit-stop,
+ * a one-frame riso negative, the inks splitting, sparks, speed lines, a camera punch-in
+ * and CLANG. A block is a smaller clank.
+ */
+function clash(fx: FxCtx, s: Slot, x: number) {
+  const cx = x + 30;
+  const cy = s.elev + 100;
+  if (fx.run(s).parry === "deflect") {
+    fx.freeze(0.09);
+    fx.flash(0.06, 1);
+    fx.punch(1);
+    fx.effects.sparks(cx, cy, 22, 1.4);
+    fx.effects.flash("speed", cx, cy, 520, 520, 0.4, 0, 1.25);
+    fx.effects.flash("glint", cx, cy, 90, 90, 0.3, 0.4);
+    fx.effects.text(cx + 10, cy + 60, "CLANG!", 1.4);
+    fx.shake(0.35);
+  } else {
+    fx.flash(0, 0.4);
+    fx.effects.sparks(cx, cy, 8, 0.8);
+    fx.effects.text(cx + 10, cy + 50, "CLANK");
+    fx.shake(0.15);
+  }
+}
 
 const defaultCrash: Beat[] = [{ p: 0.4, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 5, 0.9) }];
 
@@ -86,5 +125,59 @@ export const MOVE_FX: Record<Action, MoveFx> = {
     // scuffs on the wall where each foot strikes, following the runner up and down
     trail: { p0: 0.26, p1: 0.74, every: 0.09, fire: (fx, _s, _x, foot) => fx.effects.scuff(foot.x, foot.y, foot.z - 4) },
     crashBeats: gapCrashBeats,
+  },
+  parry: {
+    beats: [{ p: 0.3, fire: (fx, s, x) => clash(fx, s, x) }],
+    crashBeats: [
+      {
+        p: 0.01,
+        fire: (fx, s, x) => {
+          // the cut lands: a slash across the runner
+          fx.effects.flash("slash", x + 6, s.elev + 70, 170, 26, 0.45, -0.9);
+          fx.effects.ink(x + 6, s.elev + 70, 6, 1);
+          fx.effects.text(x + 20, s.elev + 130, "OUCH!");
+          fx.flash(0, 0.6);
+          fx.shake(0.3);
+        },
+      },
+    ],
+  },
+  strike: {
+    beats: [
+      {
+        // vanish: a burst of ink and streaks to where the runner will reappear
+        p: STRIKE_HIDDEN[0],
+        fire: (fx, s, x) => {
+          const land = s.x + STRIKE_LAND;
+          fx.effects.ink(x, s.elev + 50, 10, 1.4);
+          fx.effects.flash("streak", (x + land) / 2, s.elev + 52, land - x + 40, 70, 0.35, 0, 1);
+        },
+      },
+      {
+        // reappear past the ninja; one cut across it, a beat of stillness
+        p: STRIKE_HIDDEN[1],
+        fire: (fx, s, x) => {
+          const ninja = s.x + OPEN_REACH;
+          fx.effects.ink(x, s.elev + 40, 8, 1.2);
+          fx.effects.flash("slash", ninja, s.elev + 62, 320, 34, 0.7, 0.32, 1.05);
+          fx.freeze(0.06);
+          fx.flash(0, 0.7);
+          fx.punch(0.5);
+          fx.shake(0.2);
+        },
+      },
+      { p: 0.42, fire: (fx, s) => fx.effects.text(s.x + OPEN_REACH, s.elev + 130, "SHING!", 1.25) },
+    ],
+    crashBeats: [
+      {
+        // kicked away by the ninja
+        p: 0.04,
+        fire: (fx, s, x) => {
+          fx.effects.dust(x, s.elev, 5, 0.9);
+          fx.effects.text(x + 30, s.elev + 110, "WHAM!");
+          fx.shake(0.3);
+        },
+      },
+    ],
   },
 };

@@ -24,6 +24,10 @@ export const SPEED_POINTS = 0.2; // extra for speed, full when finished within t
 export const TYPO_PENALTY = 0.05; // per wrong key inside the window
 export const MIN_CLEAR_POINTS = 0.3; // a cleared word never scores less than this
 
+// Parry (see ROADMAP §5.6): the last letter is the deflect, timed against the window's end
+export const PARRY_ZONE_REAL = 0.3; // real seconds before the blade lands that count as a deflect
+export const BLOCK_POINTS = 0.6; // last letter pressed too early: a plain block
+
 // Run shape
 export const WORDS_PER_RUN = 20; // including the tricky finale
 export const RUN_TAIL_GAME = 1.6; // game-seconds of running after the last obstacle
