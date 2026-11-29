@@ -1,6 +1,7 @@
-// Inertia for DOM text leaving and arriving (ROADMAP §4.4): every `.peel` element slides
-// off with a little anticipation and skew, bottom lines first, each one lagging the one
-// below it, like a stack of paper strips being pulled away. Arrivals land the same way.
+// Inertia for DOM text leaving and arriving without a camera pan (ROADMAP §4.4): every
+// `.peel` element slides off with a little anticipation and skew, bottom lines first, each
+// one lagging the one below it, like a stack of paper strips being pulled away. Arrivals
+// land the same way. (During a camera pan, ui/drift.ts carries the text with the map.)
 
 const STAGGER = 55; // ms between one line and the next
 const DURATION = 420; // ms each line takes (matches the CSS)

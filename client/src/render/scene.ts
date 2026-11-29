@@ -195,6 +195,7 @@ export class Scene {
   private lastAnchor = 0; // world x the camera was following last frame
   private rebase = false; // the course changed under the camera: keep it where it is
   private anchors = new Map<string, Vector3>();
+  private camX = 0;
   private projected = new Vector3();
 
   private constructor(private readonly riso: RisoRenderer) {
@@ -356,6 +357,23 @@ export class Scene {
     this.course.board.paint(paint);
     this.stage = { kind: "board" };
     this.snapCamera = true;
+  }
+
+  /** Where the camera is looking (world x), without shake. */
+  get cameraX() {
+    return this.camX;
+  }
+
+  /** Where the camera is heading for the current stage (world x); runs follow the runner. */
+  get cameraGoalX() {
+    return this.course.origin + this.stageCenter(this.stage, this.course);
+  }
+
+  /** What the camera centres on around the run: the logo, the modes district, the scoreboard. */
+  private stageCenter(stage: Stage, course: Course): number {
+    if (stage.kind === "modes") return DISTRICT_X;
+    if (stage.kind === "finish" || stage.kind === "board") return course.boardX + 40;
+    return LOGO_CENTER_X;
   }
 
   /** Where a named place in the world is on screen (game-view pixels), or null if off it. */
@@ -564,9 +582,7 @@ export class Scene {
       if (this.session!.gameT < HOP_DUR) ease = Math.min(ease, 1 - Math.exp(-3 * realDt));
       elevTarget = Math.max(0, Math.min(y - 42, Math.max(ground, y - pose.y)));
     } else {
-      const center =
-        stage.kind === "modes" ? DISTRICT_X : stage.kind === "finish" || stage.kind === "board" ? course.boardX + 40 : LOGO_CENTER_X;
-      target = center - baseX - RUNNER_LEAD;
+      target = this.stageCenter(stage, course) - baseX - RUNNER_LEAD;
       ease = 1 - Math.exp(-3 * realDt);
     }
     if (this.snapCamera || reduceMotion()) {
@@ -581,6 +597,7 @@ export class Scene {
     this.shake = Math.max(0, this.shake - realDt);
     const amp = this.shake * 22;
     const camX = anchorX + this.camOffset + RUNNER_LEAD;
+    this.camX = camX;
     // punch-in towards the action, easing back out
     this.punchIn = Math.max(0, this.punchIn - realDt * 2.2);
     const dist = CAM_DIST * (1 - 0.14 * smoothstep(this.punchIn));

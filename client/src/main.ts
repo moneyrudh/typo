@@ -12,6 +12,7 @@ import { startGrain } from "./ui/grain";
 import { Hud } from "./ui/hud";
 import { outcomeLabel } from "./ui/ratings";
 import { bindRunGrid } from "./ui/runGrid";
+import { Drift } from "./ui/drift";
 import { peel } from "./ui/peel";
 import { boardPaint, formatCountdown, howToHtml, menuHtml, modesHtml, resultsHtml, type ResultsView } from "./ui/screens";
 import { shareText } from "./ui/share";
@@ -76,6 +77,8 @@ async function main() {
   let session = createSession();
   let countdownTimer = 0;
   let busy = false; // a transition is under way; ignore clicks and keys
+  const drift = new Drift(); // dock text riding a camera pan
+  let panFrom = 0; // camera x when the pan began
 
   /** The daily result so far: saved as soon as the run counts, updated after every word. */
   function saveDaily(complete: boolean) {
@@ -190,8 +193,12 @@ async function main() {
     showResults(view);
   }
 
-  /** Swap the overlay's contents and peel the new ones in. */
-  function open(html: string, m: Mode) {
+  /**
+   * Swap the overlay's contents and peel the new ones in. After a camera pan (`pan` = the
+   * way the camera moved) the pinned labels just ride in with the world, and the dock's
+   * lines arrive from the side the camera is heading to.
+   */
+  function open(html: string, m: Mode, pan?: -1 | 1) {
     mode = m;
     window.clearInterval(countdownTimer);
     overlay.innerHTML = html;
@@ -199,34 +206,72 @@ async function main() {
     frame.classList.add("ui-open");
     status.textContent = "";
     placeAnchors();
-    void peel(overlay, "in");
+    if (pan) drift.carry(dockLines(overlay), true);
+    else void peel(overlay, "in");
   }
 
-  /** Leave the current screen: peel it out first. */
-  async function leave(next: () => void) {
+  /**
+   * Leave the current screen: peel it out first. With a camera pan (`pan`: -1 = left,
+   * +1 = right) the camera starts moving straight away; the pinned labels stay pinned and
+   * scroll off with the world, and the dock's lines lag behind like inertia (camera left,
+   * lines right).
+   */
+  async function leave(next: () => void, pan?: -1 | 1, startPan?: () => void) {
     if (busy) return;
+    if (pan) {
+      // the new screen comes straight in; the old one rides the pan off on its own layer
+      const from = scene.cameraX;
+      startPan?.();
+      drift.clear();
+      drift.begin(from - scene.cameraGoalX);
+      panFrom = from;
+      drift.carry(dockLines(retire()), false);
+      next();
+      return;
+    }
     busy = true;
     await peel(overlay, "out");
     busy = false;
     next();
   }
 
-  function showMenu() {
+  /**
+   * Move the current screen onto the layer of things that are leaving: its pinned labels
+   * keep riding the world as the camera pans away, its dock lines peel off. Cleared once
+   * everything is out of sight.
+   */
+  function retire(): HTMLElement {
+    const ghosts = document.getElementById("ghosts")!;
+    const layer = document.createElement("div");
+    layer.className = "retired";
+    for (const el of [...overlay.children] as HTMLElement[]) {
+      el.querySelectorAll("button").forEach((b) => (b.disabled = true));
+      // moving an element restarts its CSS animations: drop the entrance so it stays put
+      for (const p of [el, ...el.querySelectorAll<HTMLElement>(".peel")]) p.classList.remove("peel-in", "peel-out");
+      layer.appendChild(el);
+    }
+    ghosts.appendChild(layer);
+    setTimeout(() => layer.remove(), 2200);
+    return layer;
+  }
+
+  function showMenu(pan?: -1 | 1) {
     scene.toLogo();
-    open(menuHtml(map, dailyStats()), "menu");
+    open(menuHtml(map, dailyStats()), "menu", pan);
     overlay.querySelector("#start-btn")!.addEventListener("click", (e) => {
       (e.currentTarget as HTMLElement).classList.add("pressed");
       play("daily");
     });
     overlay.querySelector("#practice-btn")!.addEventListener("click", () => play("practice"));
     overlay.querySelector("#help-btn")!.addEventListener("click", () => leave(showHowTo));
-    overlay.querySelector("#modes-btn")!.addEventListener("click", () => leave(showModes));
+    // the camera pans left to the district
+    overlay.querySelector("#modes-btn")!.addEventListener("click", () => leave(showModes, -1, () => scene.toModes(true)));
   }
 
   function showModes() {
     scene.toModes(true);
-    open(modesHtml(), "modes");
-    const back = () => leave(() => (scene.toModes(false), showMenu()));
+    open(modesHtml(), "modes", -1);
+    const back = () => leave(() => showMenu(1), 1, () => scene.toModes(false));
     overlay.querySelector("#daily-btn")!.addEventListener("click", back);
     overlay.querySelector("#back-btn")!.addEventListener("click", back);
   }
@@ -292,9 +337,14 @@ async function main() {
     setTimeout(() => el.classList.remove("go"), 750);
   }
 
-  /** Move every pinned label to where its place in the world is on screen. */
+  /** The lines of a screen that aren't pinned to the world (the dock, the ? button). */
+  function dockLines(root: HTMLElement): HTMLElement[] {
+    return [...root.querySelectorAll<HTMLElement>(".peel")].filter((el) => !el.closest(".anchor"));
+  }
+
+  /** Move every pinned label (and any still leaving) to where its place is on screen. */
   function placeAnchors() {
-    for (const el of overlay.querySelectorAll<HTMLElement>(".anchor")) {
+    for (const el of frame.querySelectorAll<HTMLElement>("#overlay .anchor, #ghosts .anchor")) {
       const at = scene.anchorOnScreen(el.dataset.anchor!);
       el.style.visibility = at ? "" : "hidden";
       if (at) {
@@ -324,7 +374,8 @@ async function main() {
     last = now;
     const gameDt = mode === "playing" ? session.update(realDt) : 0;
     scene.update(session, realDt, gameDt);
-    if (overlay.className === "open") placeAnchors();
+    placeAnchors();
+    drift.update(panFrom - scene.cameraX, realDt);
     hud.frame(session.windowLeft, session.slowness, realDt);
     requestAnimationFrame(frameLoop);
   };

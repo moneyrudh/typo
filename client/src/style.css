@@ -438,8 +438,21 @@ body {
   padding: 16px 24px calc(16px + var(--safe-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+/* the dock's paper sits on its own layer, so the lines of the screen that's leaving stay
+   visible as they slide off over it */
+#dock-bg {
+  position: absolute;
+  top: var(--game-h);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: none;
   background: var(--paper);
   border-top: 4px solid var(--ink);
+}
+#frame.ui-open #dock-bg {
+  display: block;
 }
 .dock.results {
   gap: 10px;
@@ -480,12 +493,14 @@ body {
 }
 
 /* inertia: lines peel off with a little anticipation and skew, and land with a settle */
-.peel-out {
+/* (doubled class so it wins over elements' own animations, like the hint's pulse) */
+.peel.peel-out {
   animation: peel-out 0.42s cubic-bezier(0.55, 0, 0.85, 0.35) var(--d, 0ms) forwards;
 }
-.peel-in {
+.peel.peel-in {
   animation: peel-in 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.12) var(--d, 0ms) both;
 }
+/* Every line travels a whole frame width plus its own, so it always clears the screen. */
 @keyframes peel-out {
   0% {
     transform: none;
@@ -494,26 +509,23 @@ body {
     transform: translateX(6px) skewX(4deg);
   }
   100% {
-    transform: translateX(-150%) skewX(-16deg);
-    opacity: 0;
+    transform: translateX(calc(-1 * (var(--frame-w) + 100%))) skewX(-16deg);
   }
 }
 @keyframes peel-in {
   0% {
-    transform: translateX(130%) skewX(-14deg);
-    opacity: 0;
+    transform: translateX(calc(var(--frame-w) + 100%)) skewX(-14deg);
   }
   70% {
     transform: translateX(-3%) skewX(2deg);
-    opacity: 1;
   }
   100% {
     transform: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .peel-out,
-  .peel-in {
+  .peel.peel-out,
+  .peel.peel-in {
     animation: none;
   }
 }
@@ -989,4 +1001,12 @@ body {
 }
 .dock .sub + .steps {
   margin-top: -4px;
+}
+
+/* pinned labels from the screen just left, still riding the world as the camera pans away */
+#ghosts,
+#ghosts .retired {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
