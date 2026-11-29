@@ -9,25 +9,43 @@ import {
   windowRealFor,
 } from "../config";
 import { createRng, type Rng } from "../engine/rng";
-import { ACTIONS, MAX_LEVEL, OBSTACLES, PLATFORM_H } from "../game/actions";
-import { buildTerrain, platformsFrom } from "../game/terrain";
+import { ACTIONS, OBSTACLES, PLATFORM_H } from "../game/actions";
+import { buildTerrain, platformsFrom, type Stairs } from "../game/terrain";
 import type { Action, Biome, DailyMap, ObstacleKind, Slot } from "../game/types";
-import { CHUNKS, LENGTH_BY_DIFFICULTY, type Chunk } from "./chunks";
+import { BIOMES } from "./biomes";
+import { CHUNKS, isStairs, LENGTH_BY_DIFFICULTY, wordCount, type Chunk, type ChunkSlot } from "./chunks";
 import { assignSkins } from "./skins";
 import { poolFor, TRICKY } from "./words";
 
-const CONTENT_VERSION = 2;
+const CONTENT_VERSION = 3;
 const FIRST_SLOT_GAME = 1.4; // run-up before the first word
 
 type SlotPlan = { obstacle: ObstacleKind; action: Action; word: string; tricky: boolean; lead: number };
+type Plan = SlotPlan | { stairs: 1 | -1 };
 
-/** The finale obstacle used for each action that has tricky words. */
-const FINALE_OBSTACLE: Partial<Record<Action, ObstacleKind>> = {
-  jump: "acunit",
-  slide: "beam",
-  vault: "railing",
-  climb: "ledge",
+/** Game-seconds of running it takes to go up or down one flight of stairs. */
+const STAIRS_GAME = 0.75;
+
+/** Obstacles the finale can use, for each action that has tricky words. */
+const FINALE_OBSTACLES: Partial<Record<Action, ChunkSlot>> = {
+  jump: { obstacles: ["acunit", "crate", "barrier"] },
+  slide: { obstacles: ["beam", "sign"] },
+  vault: { obstacles: ["railing", "bench"] },
+  climb: { obstacles: ["ledge"] },
+  leap: { obstacles: ["gap"] },
 };
+
+/**
+ * How many times one kind of object may appear in a run: unused objects first, then a
+ * second appearance, raised further only if nothing else fits so runs always fill.
+ * Structural pieces (walls to climb, edges to drop off) get one more than objects.
+ */
+const REPEAT_CAPS = [1, 2, 3, Infinity];
+/** Chance per level above the street of steering the next chunk back down. */
+const GRAVITY = 0.15;
+
+type Uses = Map<ObstacleKind, number>;
+type Levels = [number, number];
 
 export function todayString(now = new Date()): string {
   const y = now.getFullYear();
@@ -46,12 +64,12 @@ export function generateDailyMap(date: string): DailyMap {
   const biome: Biome = "city";
 
   const plans = planSlots(rng, biome);
-  const slots = timeSlots(plans);
+  const { slots, stairs } = timeSlots(plans);
   const last = slots[slots.length - 1];
   const lastSpec = ACTIONS[last.action];
   const endT = Math.max(last.t2 + last.actionDur, last.hitT + lastSpec.crashDur) + RUN_TAIL_GAME;
 
-  const terrain = buildTerrain(slots, RUN_SPEED * endT);
+  const terrain = buildTerrain(slots, stairs, RUN_SPEED * endT);
   const platforms = platformsFrom(terrain);
   // Own stream, so adding skins never changes which words a day gets.
   assignSkins(createRng(`typo:${date}:skins`), slots, platforms);
@@ -76,40 +94,65 @@ export function msUntilNextDay(now = new Date()): number {
   return next.getTime() - now.getTime();
 }
 
-function planSlots(rng: Rng, biome: Biome): SlotPlan[] {
+function planSlots(rng: Rng, biome: Biome): Plan[] {
   const chunks = CHUNKS.filter((c) => c.biomes.includes(biome));
+  const range = BIOMES[biome].levels;
   const used = new Set<string>();
-  const plans: SlotPlan[] = [];
+  const uses: Uses = new Map();
+  const plans: Plan[] = [];
+  let words = 0;
   let prevChunk: Chunk | undefined;
 
   let level = 0; // 0 = street, 1 = rooftop…
   const regular = WORDS_PER_RUN - 1; // the finale is the last word
-  while (plans.length < regular) {
-    const progress = plans.length / regular;
+  while (words < regular) {
+    const progress = words / regular;
     const want = progress < 0.25 ? 1 : progress < 0.6 ? 2 : 3;
-    // Only chunks that fit exactly into the words left, so every run has the same count.
-    // ...and that connect at the current level (pieces join like dominoes).
-    const fits = chunks.filter((c) => c.slots.length <= regular - plans.length && levelAfter(c, level) !== null);
+    // Chunks that fit exactly into the words left (so every run has the same count) and
+    // connect at the current level, under the tightest repeat cap that leaves any option.
+    let fits: Chunk[] = [];
+    let cap = Infinity;
+    for (cap of REPEAT_CAPS) {
+      fits = chunks.filter((c) => wordCount(c) <= regular - words && walk(c, level, range, new Map(uses), cap) !== null);
+      if (fits.length) break;
+    }
     let options = fits.filter((c) => c.difficulty === want && c !== prevChunk);
     if (options.length === 0) options = fits.filter((c) => c.difficulty <= want);
     if (options.length === 0) options = fits;
+    // the higher up, the likelier we head back towards the street
+    if (level > 0 && rng.next() < GRAVITY * level) {
+      const down = options.filter((c) => walk(c, level, range, new Map(uses), cap)! < level);
+      if (down.length) options = down;
+    }
     const chunk = rng.pick(options);
     prevChunk = chunk;
-    level = levelAfter(chunk, level)!;
 
     for (const cs of chunk.slots) {
-      const obstacle = rng.pick(cs.obstacles);
+      if (isStairs(cs)) {
+        plans.push({ stairs: cs.stairs });
+        level += cs.stairs;
+        continue;
+      }
+      let choices = slotOptions(cs, level, range, uses, cap);
+      if (choices.length === 0) choices = slotOptions(cs, level, range, uses, Infinity);
+      const obstacle = rng.pick(choices);
+      uses.set(obstacle, (uses.get(obstacle) ?? 0) + 1);
       const action = OBSTACLES[obstacle].action;
+      level += ACTIONS[action].rise;
       const word = pickWord(rng, poolFor(action, biome), LENGTH_BY_DIFFICULTY[chunk.difficulty], used);
       plans.push({ obstacle, action, word, tricky: false, lead: (cs.lead ?? 0) + rng.next() * 0.35 });
+      words++;
     }
   }
 
   // Finale: one tricky, longer synonym of the finale obstacle's action.
-  const finales = (Object.keys(FINALE_OBSTACLE) as Action[]).filter((a) => fitsLevel(level + ACTIONS[a].rise));
-  const finaleAction = rng.pick(finales);
+  const finaleOptions = (cap: number) =>
+    (Object.keys(FINALE_OBSTACLES) as Action[]).filter((a) => slotOptions(FINALE_OBSTACLES[a]!, level, range, uses, cap).length);
+  const cap = REPEAT_CAPS.slice(1).find((c) => finaleOptions(c).length)!;
+  const finaleAction = rng.pick(finaleOptions(cap));
+  const choices = slotOptions(FINALE_OBSTACLES[finaleAction]!, level, range, uses, cap);
   plans.push({
-    obstacle: FINALE_OBSTACLE[finaleAction]!,
+    obstacle: rng.pick(choices),
     action: finaleAction,
     word: rng.pick(TRICKY[finaleAction]!),
     tricky: true,
@@ -118,14 +161,36 @@ function planSlots(rng: Rng, biome: Biome): SlotPlan[] {
   return plans;
 }
 
-const fitsLevel = (level: number) => level >= 0 && level <= MAX_LEVEL;
+/**
+ * Obstacles a chunk slot can use here: the obstacle stands at this level, its move keeps
+ * the course inside the level range, and it hasn't hit the repeat cap.
+ */
+function slotOptions(cs: ChunkSlot, level: number, range: Levels, uses: Uses, cap: number): ObstacleKind[] {
+  return cs.obstacles.filter((kind) => {
+    const spec = OBSTACLES[kind];
+    const [lo, hi] = spec.levels ?? [-Infinity, Infinity];
+    const to = level + ACTIONS[spec.action].rise;
+    const fresh = (uses.get(kind) ?? 0) < (spec.structural ? cap + 1 : cap);
+    return level >= lo && level <= hi && to >= range[0] && to <= range[1] && fresh;
+  });
+}
 
-/** The level a chunk ends on if started at `level`, or null if it would leave the course. */
-function levelAfter(chunk: Chunk, level: number): number | null {
+/**
+ * Dry-run a chunk from `level`: the level it ends on, or null if some step has nothing
+ * that fits (counts tentative uses into `uses`, taking the least-used option each time).
+ */
+function walk(chunk: Chunk, level: number, range: Levels, uses: Uses, cap: number): number | null {
   for (const cs of chunk.slots) {
-    // every obstacle choice in a slot must have the same rise
-    level += ACTIONS[OBSTACLES[cs.obstacles[0]].action].rise;
-    if (!fitsLevel(level)) return null;
+    if (isStairs(cs)) {
+      level += cs.stairs;
+      if (level < range[0] || level > range[1]) return null;
+      continue;
+    }
+    const options = slotOptions(cs, level, range, uses, cap);
+    if (options.length === 0) return null;
+    const kind = options.reduce((a, b) => ((uses.get(b) ?? 0) < (uses.get(a) ?? 0) ? b : a));
+    uses.set(kind, (uses.get(kind) ?? 0) + 1);
+    level += ACTIONS[OBSTACLES[kind].action].rise;
   }
   return level;
 }
@@ -140,19 +205,29 @@ function pickWord(rng: Rng, pool: string[], [min, max]: [number, number], used: 
 }
 
 /** Lay slots out on the timeline so no two windows, actions or crashes overlap. */
-function timeSlots(plans: SlotPlan[]): Slot[] {
+function timeSlots(plans: Plan[]): { slots: Slot[]; stairs: Stairs[] } {
   const slots: Slot[] = [];
+  const stairs: Stairs[] = [];
   let prevEnd = FIRST_SLOT_GAME - SLOWMO_RAMP_GAME - WINDOW_GAME_GAP - MIN_SLOT_GAP_GAME;
   let elev = 0;
 
-  plans.forEach((p, index) => {
+  for (const p of plans) {
+    if ("stairs" in p) {
+      // a flight of stairs right after the previous move, with no word
+      const t0 = prevEnd + 0.15;
+      const toElev = elev + p.stairs * PLATFORM_H;
+      stairs.push({ x0: RUN_SPEED * t0, x1: RUN_SPEED * (t0 + STAIRS_GAME), y0: elev, y1: toElev });
+      elev = toElev;
+      prevEnd = t0 + STAIRS_GAME;
+      continue;
+    }
     const spec = ACTIONS[p.action];
     const windowReal = windowRealFor(p.word);
     const t2 = prevEnd + MIN_SLOT_GAP_GAME + SLOWMO_RAMP_GAME + WINDOW_GAME_GAP + p.lead;
     const hitT = t2 + spec.contact * spec.duration;
     const toElev = elev + spec.rise * PLATFORM_H;
     slots.push({
-      index,
+      index: slots.length,
       word: p.word,
       action: p.action,
       obstacle: p.obstacle,
@@ -170,7 +245,7 @@ function timeSlots(plans: SlotPlan[]): Slot[] {
     });
     elev = toElev;
     prevEnd = Math.max(t2 + spec.duration, hitT + spec.crashDur);
-  });
+  }
 
-  return slots;
+  return { slots, stairs };
 }

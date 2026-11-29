@@ -1,4 +1,4 @@
-export type Action = "jump" | "slide" | "vault" | "climb" | "drop";
+export type Action = "jump" | "slide" | "vault" | "climb" | "drop" | "leap" | "wallrun";
 
 export type ObstacleKind =
   | "crate"
@@ -9,7 +9,9 @@ export type ObstacleKind =
   | "railing"
   | "bench"
   | "ledge" // wall face of a raised platform (climb)
-  | "edge"; // end of a raised platform (drop)
+  | "edge" // end of a raised platform (drop)
+  | "gap" // gap between rooftops (leap)
+  | "wallgap"; // wide gap with a wall behind it to run along (wallrun)
 
 export type Biome = "city";
 

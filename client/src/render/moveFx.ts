@@ -1,3 +1,4 @@
+import type { Vector3 } from "three";
 import type { Action, Slot } from "../game/types";
 import type { Effects } from "./effects";
 
@@ -14,11 +15,27 @@ export type Beat = { p: number; fire(fx: FxCtx, s: Slot, x: number, y: number): 
 type MoveFx = {
   beats?: Beat[];
   crashBeats?: Beat[];
-  /** Dust kicked up every `every` game-seconds between p0 and p1 of the move. */
-  trail?: { p0: number; p1: number; every: number; fire(fx: FxCtx, s: Slot, x: number): void };
+  /**
+   * Fired every `every` game-seconds between p0 and p1 of the move, alternating feet.
+   * `x` is the runner; `foot` is the sole of the foot whose turn it is.
+   */
+  trail?: { p0: number; p1: number; every: number; fire(fx: FxCtx, s: Slot, x: number, foot: Vector3): void };
   /** Crash impact when the obstacle has no mesh (otherwise the mesh shatters). */
   impact?(fx: FxCtx, s: Slot): void;
 };
+
+/** Missed gap: slam into the far wall (dust off the ledge), then a puff on hauling up. */
+const gapCrashBeats: Beat[] = [
+  {
+    p: 0.29,
+    fire: (fx, s, x) => {
+      fx.effects.dust(x + 12, s.elev, 4, 0.6);
+      fx.effects.text(x + 10, s.elev + 80, "WHUMP!");
+      fx.shake(0.25);
+    },
+  },
+  { p: 0.8, fire: (fx, s, x) => fx.effects.dust(x, s.elev, 4, 0.6) },
+];
 
 const defaultCrash: Beat[] = [{ p: 0.4, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 5, 0.9) }];
 
@@ -56,5 +73,18 @@ export const MOVE_FX: Record<Action, MoveFx> = {
         },
       },
     ],
+  },
+  leap: {
+    beats: [
+      { p: 0.24, fire: (fx, s) => fx.effects.dust(s.x - 6, s.elev, 3, 0.5) },
+      { p: 0.78, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 6, 1) },
+    ],
+    crashBeats: gapCrashBeats,
+  },
+  wallrun: {
+    beats: [{ p: 0.88, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 6, 1) }],
+    // scuffs on the wall where each foot strikes, following the runner up and down
+    trail: { p0: 0.26, p1: 0.74, every: 0.09, fire: (fx, _s, _x, foot) => fx.effects.scuff(foot.x, foot.y, foot.z - 4) },
+    crashBeats: gapCrashBeats,
   },
 };

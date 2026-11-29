@@ -20,7 +20,7 @@ import { Scarf } from "./character/scarf";
 import { Effects } from "./effects";
 import { MOVE_FX, type FxCtx } from "./moveFx";
 import { makeTextures, setOutlineFog, type Textures } from "./materials";
-import { makeObstacle, makePlatform, type ObstacleView } from "./obstacles";
+import { makeObstacle, makePlatform, makeStairs, type ObstacleView } from "./obstacles";
 import { SkinBook } from "./skins";
 import { PALETTES, type Palette } from "./palette";
 import { RisoRenderer } from "./riso";
@@ -54,6 +54,8 @@ export class Scene {
   private fired = new Set<string>();
   private prev?: Motion;
   private trailT = 0;
+  private trailFoot = false;
+  private footPos = new Vector3();
   private fx!: FxCtx;
 
   private constructor(private readonly riso: RisoRenderer) {
@@ -105,10 +107,11 @@ export class Scene {
     this.camera.clear();
     this.camera.add(makeSky(pal));
     for (const pf of map.platforms) this.worldRoot.add(makePlatform(pf, pal, tex, skins));
+    for (const seg of map.terrain) if (seg.y0 !== seg.y1) this.worldRoot.add(makeStairs(seg, pal));
 
     this.obstacles = map.slots.map((s) => {
       if (s.obstacle === "ledge" || s.obstacle === "edge") return null;
-      const o = makeObstacle(s.obstacle, s.skin, pal, tex, skins);
+      const o = makeObstacle(s.obstacle, s.skin, pal, tex, skins, s.elev);
       o.group.position.set(s.x, s.elev, 0);
       this.worldRoot.add(o.group);
       return o;
@@ -139,7 +142,7 @@ export class Scene {
 
   onCrash(slot: Slot) {
     const o = this.obstacles[slot.index];
-    if (o) {
+    if (o && o.debris.length) {
       o.group.visible = false;
       this.effects.crash(slot.x, slot.elev, o.debris, slot.elev);
       this.shake = 0.3;
@@ -186,7 +189,8 @@ export class Scene {
       this.trailT += gameDt;
       if (this.trailT > trail.every) {
         this.trailT = 0;
-        trail.fire(this.fx, m.slot, px);
+        this.trailFoot = !this.trailFoot;
+        trail.fire(this.fx, m.slot, px, this.rig.footAnchor(this.footPos, this.trailFoot));
       }
     }
     this.prev = m;
