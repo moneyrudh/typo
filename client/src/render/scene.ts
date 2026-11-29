@@ -109,7 +109,7 @@ export class Scene {
 
     this.obstacles = map.slots.map((s) => {
       if (s.obstacle === "ledge" || s.obstacle === "edge") return null;
-      const o = makeObstacle(s.obstacle, s.skin, pal, tex, skins);
+      const o = makeObstacle(s.obstacle, s.skin, pal, tex, skins, s.elev);
       o.group.position.set(s.x, s.elev, 0);
       this.worldRoot.add(o.group);
       return o;

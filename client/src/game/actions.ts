@@ -29,8 +29,6 @@ export const ACTIONS: Record<Action, ActionSpec> = {
 
 /** Height of one level (a raised platform), in world units. */
 export const PLATFORM_H = 84;
-/** Highest level the course goes to (0 = street). */
-export const MAX_LEVEL = 1;
 
 export type ObstacleSpec = {
   action: Action;
@@ -41,20 +39,25 @@ export type ObstacleSpec = {
   underside?: number;
   /** For gaps: how far the ground falls away after the contact point (the near edge). */
   span?: number;
-  /** Lowest level the obstacle can appear on (gaps only exist between rooftops). */
-  minLevel?: number;
+  /**
+   * Levels the obstacle can stand on, inclusive (0 = street, 1+ = rooftops, negative =
+   * underground). Omitted = anywhere. The generator only places it where it fits.
+   */
+  levels?: [number, number];
+  /** Part of the ground (walls, edges) rather than an object, so it may repeat a bit more. */
+  structural?: boolean;
 };
 
 export const OBSTACLES: Record<ObstacleKind, ObstacleSpec> = {
   crate: { action: "jump", width: 48, height: 48 },
-  barrier: { action: "jump", width: 66, height: 44 },
+  barrier: { action: "jump", width: 66, height: 44, levels: [0, 0] }, // road works
   acunit: { action: "jump", width: 58, height: 50 },
   beam: { action: "slide", width: 18, height: 86, underside: 64 },
-  sign: { action: "slide", width: 84, height: 96, underside: 66 },
+  sign: { action: "slide", width: 84, height: 96, underside: 66, levels: [0, 0] }, // shop sign
   railing: { action: "vault", width: 8, height: 42 },
-  bench: { action: "vault", width: 30, height: 44 },
-  ledge: { action: "climb", width: 0, height: PLATFORM_H },
-  edge: { action: "drop", width: 0, height: PLATFORM_H },
-  gap: { action: "leap", width: 0, height: 0, span: 104, minLevel: 1 },
-  wallgap: { action: "wallrun", width: 0, height: 0, span: 230, minLevel: 1 },
+  bench: { action: "vault", width: 30, height: 44, levels: [0, 0] }, // street furniture
+  ledge: { action: "climb", width: 0, height: PLATFORM_H, structural: true },
+  edge: { action: "drop", width: 0, height: PLATFORM_H, structural: true },
+  gap: { action: "leap", width: 0, height: 0, span: 104, levels: [1, Infinity] }, // between rooftops
+  wallgap: { action: "wallrun", width: 0, height: 0, span: 230, levels: [1, Infinity] },
 };

@@ -3,8 +3,10 @@ import type { Biome, ObstacleKind } from "../game/types";
 // A chunk is a short, hand-authored stretch of course. The generator strings chunks
 // together and fills each slot with a word. `lead` adds extra run-up (game-seconds)
 // before a slot on top of the minimum spacing the generator enforces.
-// Chunks connect by level: the generator only places a chunk where its climbs and drops
-// keep the runner between street level and MAX_LEVEL, so pieces always join up.
+// Chunks connect by level: the generator only places a chunk where every step has an
+// obstacle that can stand at that level (see ObstacleSpec.levels) and the climbs, drops and
+// stairs keep the runner inside the biome's level range, so pieces always join up. Chunks
+// don't name a level themselves: a jump chunk on a roof just gets rooftop obstacles.
 
 export type ChunkSlot = {
   obstacles: ObstacleKind[]; // one is picked at random
@@ -20,8 +22,6 @@ export type Chunk = {
   id: string;
   biomes: Biome[];
   difficulty: 1 | 2 | 3;
-  /** Level the chunk starts on (0 = street, the default). */
-  at?: number;
   slots: ChunkStep[];
 };
 
@@ -84,15 +84,17 @@ export const CHUNKS: Chunk[] = [
   { id: "stairs_up", biomes: ["city"], difficulty: 1, slots: [STAIRS_UP, ROOF_JUMP] },
   { id: "vault_climb", biomes: ["city"], difficulty: 2, slots: [{ obstacles: VAULT }, UP] },
 
-  // rooftop chunks (start on a roof)
-  { id: "roof_gap", biomes: ["city"], difficulty: 1, at: 1, slots: [GAP] },
-  { id: "roof_down", biomes: ["city"], difficulty: 1, at: 1, slots: [ROOF_JUMP, DOWN] },
-  { id: "stairs_down", biomes: ["city"], difficulty: 1, at: 1, slots: [STAIRS_DOWN, { obstacles: JUMP }] },
-  { id: "roof_gap_jump", biomes: ["city"], difficulty: 2, at: 1, slots: [GAP, ROOF_JUMP] },
-  { id: "roof_wallrun", biomes: ["city"], difficulty: 2, at: 1, slots: [WALL] },
-  { id: "roof_rail_gap", biomes: ["city"], difficulty: 2, at: 1, slots: [{ obstacles: ["railing"] }, GAP] },
-  { id: "roof_parkour", biomes: ["city"], difficulty: 3, at: 1, slots: [GAP, WALL, ROOF_JUMP] },
-  { id: "roof_dash", biomes: ["city"], difficulty: 3, at: 1, slots: [ROOF_JUMP, { obstacles: ["beam"] }, GAP, DOWN] },
+  // rooftop chunks (gaps only fit on a roof, so these only appear up there)
+  { id: "roof_gap", biomes: ["city"], difficulty: 1, slots: [GAP] },
+  { id: "roof_down", biomes: ["city"], difficulty: 1, slots: [ROOF_JUMP, DOWN] },
+  { id: "stairs_down", biomes: ["city"], difficulty: 1, slots: [STAIRS_DOWN, { obstacles: JUMP }] },
+  // quick ways back down, so a long rooftop stretch can always end
+  { id: "roof_drop", biomes: ["city"], difficulty: 1, slots: [DOWN] },
+  { id: "roof_gap_jump", biomes: ["city"], difficulty: 2, slots: [GAP, ROOF_JUMP] },
+  { id: "roof_wallrun", biomes: ["city"], difficulty: 2, slots: [WALL] },
+  { id: "roof_rail_gap", biomes: ["city"], difficulty: 2, slots: [{ obstacles: ["railing"] }, GAP] },
+  { id: "roof_parkour", biomes: ["city"], difficulty: 3, slots: [GAP, WALL, ROOF_JUMP] },
+  { id: "roof_dash", biomes: ["city"], difficulty: 3, slots: [ROOF_JUMP, { obstacles: ["beam"] }, GAP, DOWN] },
 ];
 
 /** Word length range used for each chunk difficulty. */

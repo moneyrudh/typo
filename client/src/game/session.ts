@@ -45,7 +45,7 @@ export type Results = {
   cleared: number;
   total: number;
   accuracy: number; // 0..1 over all letter keystrokes inside windows
-  wpm: number; // typing speed over cleared words, window start → completion
+  wpm: number; // typing speed over cleared words, first keystroke → completion (excludes reaction)
   reactionMs: number; // average time from word appearing to first key
   bestCombo: number;
   outcomes: SlotOutcome[];
@@ -248,9 +248,10 @@ export class Session {
         reactionSum += r.firstKeyReal - r.activatedReal;
         reactions++;
       }
-      if (r.state === "typed" || r.state === "done") {
+      if ((r.state === "typed" || r.state === "done") && r.firstKeyReal !== null) {
+        // from the first key, so a slow start shows up in reaction time, not in wpm
         letters += this.map.slots[i].word.length;
-        typingSec += r.completedReal - r.activatedReal;
+        typingSec += r.completedReal - r.firstKeyReal;
       }
     });
     const outcomes = this.map.slots.map((_, i) => this.outcome(i) ?? "missed");

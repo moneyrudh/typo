@@ -73,7 +73,7 @@ export const MOVE_FX: Record<Action, MoveFx> = {
   leap: {
     beats: [
       { p: 0.3, fire: (fx, s) => fx.effects.dust(s.x - 6, s.elev, 3, 0.5) },
-      { p: 0.79, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 6, 1) },
+      { p: 0.74, fire: (fx, _s, x, y) => fx.effects.dust(x, y, 6, 1) },
     ],
     crashBeats: gapCrashBeats,
   },

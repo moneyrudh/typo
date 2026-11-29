@@ -123,17 +123,21 @@ const DROP = track([
   [1, { spine: 0.3, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, fSh: -0.3 }],
 ]);
 
-// Rooftop gap leap: gather, drive off the edge, hitch-kick through the air, land in a
-// crouch and run on. The arc height is added in shape(); take-off is at p = 0.3.
+// Rooftop gap leap, Olympic long-jump style: a lowered penultimate step, an upright
+// take-off off the near edge with the free knee driving up (p = 0.3), a "hang" in the air
+// with the arms high and the back arched, then a jackknife: arms sweep down, legs swing
+// out in front, heels touch down and the runner rolls forward onto their feet.
+// The flight arc itself is added in shape().
 const LEAP = track([
   [0, { y: 42, spine: 0.3 }],
-  [0.2, { y: 40, spine: 0.42, nHip: -0.3, nKnee: -0.5, fHip: 1.0, fKnee: -1.4, nSh: 1.2, nEl: 0.8, fSh: -0.6, fEl: 1.0 }],
-  [0.3, { y: 44, spine: 0.35, nHip: -0.6, nKnee: -0.1, nAnkle: -0.6, fHip: 1.5, fKnee: -1.2, nSh: 2.2, nEl: 0.5, fSh: -0.9, fEl: 0.8, head: -0.3 }],
-  [0.45, { spine: 0.2, nHip: 0.9, nKnee: -1.6, nAnkle: 0, fHip: -0.3, fKnee: -0.9, nSh: -0.4, nEl: 1.0, fSh: 2.0, fEl: 0.5, head: -0.2 }],
-  [0.6, { spine: 0.35, nHip: -0.2, nKnee: -1.0, fHip: 1.2, fKnee: -1.5, nSh: 2.0, nEl: 0.5, fSh: -0.3, fEl: 1.0 }],
-  [0.72, { spine: 0.45, nHip: 1.3, nKnee: -0.5, fHip: 1.1, fKnee: -0.7, nSh: 1.0, fSh: 1.0, head: -0.3 }],
-  [0.8, { y: 30, spine: 0.9, nHip: 1.3, nKnee: -2.0, fHip: 0.9, fKnee: -2.1, nSh: 0.4, fSh: 0.6, head: -0.5 }],
-  [1, { y: 42, spine: 0.3, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, fSh: -0.2, head: -0.2 }],
+  [0.16, { y: 38, spine: 0.34, nHip: 0.9, nKnee: -0.6, fHip: -0.5, fKnee: -0.9, nSh: -0.6, nEl: 1.2, fSh: 1.0, fEl: 1.0 }],
+  [0.3, { y: 46, spine: 0.12, chest: -0.05, head: -0.1, nHip: -0.55, nKnee: -0.05, nAnkle: -0.55, fHip: 1.65, fKnee: -1.8, fAnkle: 0.2, nSh: 2.5, nEl: 0.5, fSh: -0.9, fEl: 0.9 }],
+  [0.43, { spine: -0.05, chest: -0.2, head: 0.05, nHip: -0.25, nKnee: -1.1, nAnkle: 0, fHip: 0.1, fKnee: -1.3, nSh: 2.9, nEl: 0.25, fSh: 2.7, fEl: 0.3 }],
+  [0.55, { spine: 0.45, chest: 0.1, head: -0.2, nHip: 1.3, nKnee: -0.6, fHip: 1.2, fKnee: -0.7, nSh: 1.6, nEl: 0.4, fSh: 1.5, fEl: 0.4 }],
+  [0.66, { spine: 0.85, chest: 0.15, head: -0.4, nHip: 1.85, nKnee: -0.1, nAnkle: 0.3, fHip: 1.8, fKnee: -0.15, fAnkle: 0.3, nSh: 0.9, nEl: 0.2, fSh: 0.8, fEl: 0.2 }],
+  [0.74, { y: 22, spine: 1.0, chest: 0.2, head: -0.45, nHip: 1.9, nKnee: -1.2, nAnkle: 0.2, fHip: 1.8, fKnee: -1.3, nSh: 1.4, nEl: 0.3, fSh: 1.3, fEl: 0.3 }],
+  [0.84, { y: 28, spine: 0.95, chest: 0.1, head: -0.4, nHip: 1.4, nKnee: -2.2, nAnkle: 0, fHip: 1.1, fKnee: -2.2, fAnkle: 0, nSh: 0.5, nEl: 0.8, fSh: 0.7, fEl: 0.8 }],
+  [1, { y: 42, spine: 0.3, chest: 0, head: -0.2, nHip: -0.1, nKnee: -0.8, fHip: 0.5, fKnee: -1.2, nSh: 0.2, nEl: 1.3, fSh: -0.2, fEl: 1.3 }],
 ]);
 
 // Wall run: kick off the edge towards the wall behind the gap, run along it tilted over
@@ -317,9 +321,9 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
     crash: LEDGE_CATCH,
     crashExitX: (slot) => catchWallRel(slot, 1),
     shape(pose, p) {
-      // flight arc from take-off at the near edge to touchdown past the far one
-      const q = clamp((p - 0.3) / 0.48, 0, 1);
-      pose.y += 46 * 4 * q * (1 - q);
+      // flight arc from take-off at the near edge to heels-down past the far one
+      const q = clamp((p - 0.3) / 0.44, 0, 1);
+      pose.y += 58 * 4 * q * (1 - q);
     },
     crashShape: gapCrash,
   },
@@ -328,10 +332,15 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
     crash: LEDGE_CATCH,
     crashExitX: (slot) => catchWallRel(slot, 1),
     shape(pose, p, c) {
+      // up the wall and back down in an arc (momentum carries the runner up, then gravity
+      // wins), with a little bob on each footfall
+      const q = clamp((p - 0.22) / 0.6, 0, 1);
+      pose.y += 30 * Math.sin(Math.PI * q);
       // legs and arms keep the run cycle going while on the wall
       const w = hold(p, 0.24, 0.06, 0.72, 0.06);
       if (w > 0) {
         const run = runPose(c.phase * 1.3, 0);
+        pose.y += (run.y - 41) * 0.8 * w;
         for (const k of ["nHip", "nKnee", "nAnkle", "fHip", "fKnee", "fAnkle", "nSh", "nEl", "fSh", "fEl"] as const) {
           pose[k] = lerp(pose[k], run[k], w);
         }

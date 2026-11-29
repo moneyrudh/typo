@@ -51,7 +51,15 @@ function rod(r: number, len: number, mat: ReturnType<typeof toon>, ink: number, 
   return inked(new CylinderGeometry(r, r, len, 10), mat, t, ink);
 }
 
-export function makeObstacle(kind: ObstacleKind, skin: number, pal: Palette, tex: Textures, skins: SkinBook): ObstacleView {
+/** `elev` is the ground height the obstacle stands on (walls reach down to the street). */
+export function makeObstacle(
+  kind: ObstacleKind,
+  skin: number,
+  pal: Palette,
+  tex: Textures,
+  skins: SkinBook,
+  elev = 0,
+): ObstacleView {
   const g = new Group();
   const { ink } = pal;
   const spec = OBSTACLES[kind];
@@ -194,7 +202,7 @@ export function makeObstacle(kind: ObstacleKind, skin: number, pal: Palette, tex
       // the side wall of the next building, standing behind the gap, to run along
       const span = spec.span!;
       const top = 230;
-      const base = -PLATFORM_H; // reaches down to the street
+      const base = -elev; // reaches down to the street
       const wall = inkBox(span + 40, top - base, 60, toon(0xffffff, brickTexture(pal)), ink);
       wall.position.set(span / 2, (top + base) / 2, -64);
       g.add(wall);
@@ -212,7 +220,7 @@ export function makeObstacle(kind: ObstacleKind, skin: number, pal: Palette, tex
   }
 }
 
-/** A raised run of shipping containers the runner climbs onto and drops off. */
+/** A raised run of shipping containers, stacked one per level, to climb onto and drop off. */
 export function makePlatform(pf: Platform, pal: Palette, tex: Textures, skins: SkinBook): Group {
   const g = new Group();
   const { ink } = pal;
@@ -221,15 +229,20 @@ export function makePlatform(pf: Platform, pal: Palette, tex: Textures, skins: S
   const segs = segmentsFor(pf);
   const each = (pf.x1 - pf.x0) / segs;
   const top = toon(pal.paperDark, tex.roof);
+  const tiers = Math.max(1, Math.round(pf.h / PLATFORM_H));
+  const tierH = pf.h / tiers;
   for (let i = 0; i < segs; i++) {
-    const skin = pf.skins[i] ?? 0;
-    // colour from position + skin, so neighbours rarely match
-    const color = colors[(Math.round(pf.x0 / 7) + i * 2 + skin) % colors.length];
-    const plain = toon(color);
-    const side = toon(0xffffff, skins.container(skin, color, Math.min(each, 600), pf.h));
-    const box = inkBox(each, pf.h, depth, [plain, plain, top, plain, side, side], ink);
-    box.position.set(pf.x0 + each * (i + 0.5), pf.h / 2, -20);
-    g.add(box);
+    for (let k = 0; k < tiers; k++) {
+      // lower tiers reuse the segment's skin in a shifted colour, plain-ish below
+      const skin = k === tiers - 1 ? (pf.skins[i] ?? 0) : 0;
+      // colour from position + skin + tier, so neighbours rarely match
+      const color = colors[(Math.round(pf.x0 / 7) + i * 2 + skin + k * 3) % colors.length];
+      const plain = toon(color);
+      const side = toon(0xffffff, skins.container(skin, color, Math.min(each, 600), tierH));
+      const box = inkBox(each, tierH, depth, [plain, plain, top, plain, side, side], ink);
+      box.position.set(pf.x0 + each * (i + 0.5), tierH * (k + 0.5), -20);
+      g.add(box);
+    }
     for (const x of [pf.x0 + each * i + 6, pf.x0 + each * (i + 1) - 6]) {
       const corner = inkBox(10, pf.h, 8, toon(pal.ink), ink, 0);
       corner.position.set(x, pf.h / 2, depth / 2 - 20 + 1);
