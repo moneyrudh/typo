@@ -1,5 +1,5 @@
 import { RUN_SPEED } from "../../config";
-import { clamp, lerp, smoothstep } from "../../engine/math";
+import { ballistic, clamp, lerp, smoothstep } from "../../engine/math";
 import { ACTIONS, OBSTACLES, PLATFORM_H, type ObstacleSpec } from "../../game/actions";
 import type { Motion } from "../../game/motion";
 import type { Action, Slot } from "../../game/types";
@@ -460,18 +460,6 @@ export const MOVE_ANIMS: Record<Action, MoveAnim> = {
 };
 
 const FLIPOFF_APEX = 55;
-
-/**
- * Height over a jump that peaks `apex` above the start and ends `drop` from it (drop < 0
- * for a lower landing), at flight fraction f: y = a·f − b·f² with a − b = drop and apex
- * a²/4b, i.e. the parabola of a body under gravity.
- */
-function ballistic(f: number, drop: number, apex: number): number {
-  const k = 2 * apex - drop;
-  const b = k + Math.sqrt(k * k - drop * drop);
-  const a = b + drop;
-  return a * f - b * f * f;
-}
 
 /** Missed a drop: tumble off the edge and land flat, then get up. */
 function tumbleOff(pose: Pose, p: number, { dElev }: MoveCtx) {

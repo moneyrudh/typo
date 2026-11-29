@@ -10,18 +10,41 @@ import {
   type Object3D,
 } from "three";
 import { FRAME_W, GAME_H, RUN_SPEED, RUNNER_SCREEN_X } from "../config";
-import { smoothstep } from "../engine/math";
+import { lerp, smoothstep } from "../engine/math";
 import { motionAt, type Motion } from "../game/motion";
 import type { Session } from "../game/session";
 import type { DailyMap, Slot } from "../game/types";
 import { OBSTACLES } from "../game/actions";
-import { evaluate, STRIKE_HIDDEN } from "./character/anim";
+import { evaluate, runPose, STRIKE_HIDDEN } from "./character/anim";
 import { makeKatana } from "./character/katana";
-import { lowestSole } from "./character/pose";
-import { Rig } from "./character/rig";
+import { lerpPose, lowestSole, type Pose } from "./character/pose";
+import { Rig, YAW } from "./character/rig";
+import {
+  breathePose,
+  CROUCH,
+  hopDownPose,
+  hopDownY,
+  hopUpPose,
+  hopUpY,
+  SEAT_YAW,
+  sitPose,
+} from "./character/stage";
 import { Scarf } from "./character/scarf";
 import { Effects } from "./effects";
 import { Enemy } from "./enemy";
+import {
+  BOARD_SEAT,
+  DISTRICT_DOORS,
+  DISTRICT_X,
+  LOGO_CENTER_X,
+  LOGO_SEAT,
+  makeBoard,
+  makeDistrict,
+  makeLogo,
+  makeSignpost,
+  SIGN_PLANK_Y,
+  type BoardPaint,
+} from "./landmarks";
 import { MOVE_FX, type FxCtx } from "./moveFx";
 import { makeTextures, setOutlineFog, type Textures } from "./materials";
 import { makeObstacle, makePlatform, makeStairs, type ObstacleView } from "./obstacles";
@@ -30,12 +53,113 @@ import { PALETTES, type Palette } from "./palette";
 import { RisoRenderer } from "./riso";
 import { makeSky, World } from "./world";
 
+export type { BoardPaint } from "./landmarks";
+
+
 const FOV = 30;
 const CAM_DIST = 866; // world units per frame height at z = 0 ≈ GAME_H
 const CAM_Y = 281; // camera sits above and looks slightly down so box tops read in 3D
 const LOOK_Y = 159;
 const RUNNER_LEAD = (FRAME_W / 2 - RUNNER_SCREEN_X) * 1.02;
 const STRIDE_HZ = 1.5;
+
+const HOP_DUR = 0.6; // game-seconds hopping off the seat at the start of a run
+const RISE_DUR = 0.45; // real seconds standing up on the seat before the hop
+const SLOW_DUR = 0.6; // real seconds slowing to a stop after the finish
+const CATCH_BREATH = 1.0; // real seconds hands on knees
+const HOP_UP_DUR = 0.75; // real seconds hopping up onto the scoreboard
+/** Where the run-out stops, past the timeline's end (decelerating from run speed). */
+const STOP_RUN = (RUN_SPEED * SLOW_DUR) / 2;
+const MODES_SIGN_X = -305;
+const BOARD_SIGN_DX = 232;
+const WORLD_LEFT = -1750; // the city starts here, left of the modes district
+const WORLD_TAIL = 900; // and runs on this far past a course's scoreboard
+
+const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+/**
+ * What the runner and camera are doing around the run (ROADMAP §4.4). The run itself is
+ * driven by the session; everything else by the scene's own real-time clock.
+ */
+type Stage =
+  | { kind: "logo" } // sitting on the logo: the start menu
+  | { kind: "modes" } // camera over at the modes district, runner still on the logo
+  | { kind: "rise"; since: number } // standing up on the seat, about to jump off
+  | { kind: "run" }
+  | { kind: "finish"; since: number } // slow down, catch breath, hop up onto the scoreboard
+  | { kind: "board" }; // sitting on the scoreboard: the results
+
+type Seat = { x: number; y: number; z: number };
+
+/**
+ * One map placed in the world: its obstacles, enemies and landmarks under `root`, which sits
+ * at `origin` so the map's own x = 0 is where its run starts. A course starts either at the
+ * logo, or (practice after a run) at the previous course's scoreboard.
+ */
+class Course {
+  readonly root = new Group();
+  obstacles: (ObstacleView | null)[] = [];
+  enemies: Enemy[] = [];
+  board: ReturnType<typeof makeBoard>;
+  /** Scoreboard centre, and where the run-out stops in front of it (course space). */
+  readonly boardX: number;
+  readonly stopX: number;
+  world!: World;
+
+  constructor(
+    readonly map: DailyMap,
+    readonly origin: number,
+    /** Where the runner sits before the run (the logo, or the last course's scoreboard). */
+    readonly start: Seat,
+    pal: Palette,
+    tex: Textures,
+    skins: SkinBook,
+  ) {
+    this.root.position.x = origin;
+    for (const pf of map.platforms) this.root.add(makePlatform(pf, pal, tex, skins));
+    for (const seg of map.terrain) if (seg.y0 !== seg.y1) this.root.add(makeStairs(seg, pal));
+    this.obstacles = map.slots.map((s) => {
+      if (s.obstacle === "ledge" || s.obstacle === "edge" || OBSTACLES[s.obstacle].enemy) return null;
+      const o = makeObstacle(s.obstacle, s.skin, pal, tex, skins, s.elev);
+      o.group.position.set(s.x, s.elev, 0);
+      this.root.add(o.group);
+      return o;
+    });
+    this.enemies = map.encounters.map((e) => {
+      const enemy = new Enemy(pal, e, map);
+      this.root.add(enemy.group);
+      return enemy;
+    });
+    // the finish: a scoreboard (runs always end on the street) with a signpost beside it
+    this.stopX = RUN_SPEED * map.endT + STOP_RUN;
+    this.boardX = this.stopX + 15 - BOARD_SEAT.dx;
+    this.board = makeBoard(pal);
+    this.board.group.position.x = this.boardX;
+    this.root.add(this.board.group);
+    // wide enough for "practice →"
+    const sign = makeSignpost(pal, 138);
+    sign.position.x = this.boardX + BOARD_SIGN_DX;
+    this.root.add(sign);
+  }
+
+  get end() {
+    return this.origin + this.boardX + WORLD_TAIL;
+  }
+
+  get boardSeat(): Seat {
+    return { x: this.boardX + BOARD_SEAT.dx, y: BOARD_SEAT.y, z: BOARD_SEAT.z };
+  }
+
+  reset() {
+    for (const o of this.obstacles) if (o) o.group.visible = true;
+    for (const e of this.enemies) e.reset();
+  }
+
+  dispose() {
+    disposeTree(this.root);
+    this.world.dispose();
+  }
+}
 
 export class Scene {
   private three = new ThreeScene();
@@ -44,13 +168,11 @@ export class Scene {
   private pal!: Palette;
   private tex!: Textures;
   private skins!: SkinBook;
-  private map?: DailyMap;
-  private worldRoot = new Group();
+  private courses: Course[] = [];
   private rig!: Rig;
   private scarves: [Scarf, number][] = []; // tail + which side of the neck it leaves from
   private anchor = new Vector3();
   private effects!: Effects;
-  private obstacles: (ObstacleView | null)[] = [];
   private phase = 0;
   private camOffset = 0;
   private camElev = 0;
@@ -62,16 +184,22 @@ export class Scene {
   private footPos = new Vector3();
   private fx!: FxCtx;
   private session?: Session;
-  private enemies: Enemy[] = [];
   private sword = new Group();
   private swordOut = false;
   private swordSlot?: Slot;
   private invert = 0; // real seconds of riso negative left
   private split = 0; // ink misregistration spike, decays
   private punchIn = 0; // camera push-in, decays
+  private stage: Stage = { kind: "logo" };
+  private clock = 0; // real seconds, for everything outside the run
+  private snapCamera = true;
+  private lastAnchor = 0; // world x the camera was following last frame
+  private rebase = false; // the course changed under the camera: keep it where it is
+  private anchors = new Map<string, Vector3>();
+  private camX = 0;
+  private projected = new Vector3();
 
   private constructor(private readonly riso: RisoRenderer) {
-    this.three.add(this.worldRoot);
     this.three.add(new AmbientLight(0xfff1e6, 1.15));
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -98,39 +226,82 @@ export class Scene {
     this.riso.setPixelRatio(Math.min(2.5, pixelRatio));
   }
 
-  load(map: DailyMap) {
-    if (this.map === map) return this.reset();
-    this.map = map;
+  private get course(): Course {
+    return this.courses[this.courses.length - 1];
+  }
+
+  /**
+   * A fresh start: the city, today's logo and a course, with the runner sitting on the logo.
+   * `worldSeed` picks the buildings, so a practice course can keep today's street.
+   */
+  load(map: DailyMap, worldSeed = map.date) {
+    this.effects?.group.removeFromParent();
+    for (const c of this.courses) c.dispose();
+    this.courses = [];
     this.pal = PALETTES[map.biome];
     this.tex ??= makeTextures(this.pal);
     this.skins ??= new SkinBook(this.pal);
-    disposeTree(this.worldRoot);
-    this.worldRoot = new Group();
-    this.three.add(this.worldRoot);
-
     const { pal, tex, skins } = this;
     this.three.background = null;
     this.riso.renderer.setClearColor(pal.sky);
     this.three.fog = new Fog(pal.sky, 1500, 3400);
     setOutlineFog(pal.sky, 1500, 3400);
-
-    const xMax = RUN_SPEED * map.endT + 1200;
-    this.worldRoot.add(new World(pal, tex, map.date, -900, xMax).group);
     this.camera.clear();
     this.camera.add(makeSky(pal));
-    for (const pf of map.platforms) this.worldRoot.add(makePlatform(pf, pal, tex, skins));
-    for (const seg of map.terrain) if (seg.y0 !== seg.y1) this.worldRoot.add(makeStairs(seg, pal));
+    this.makeRunner();
 
-    this.obstacles = map.slots.map((s) => {
-      if (s.obstacle === "ledge" || s.obstacle === "edge" || OBSTACLES[s.obstacle].enemy) return null;
-      const o = makeObstacle(s.obstacle, s.skin, pal, tex, skins, s.elev);
-      o.group.position.set(s.x, s.elev, 0);
-      this.worldRoot.add(o.group);
-      return o;
-    });
+    const course = new Course(map, 0, LOGO_SEAT, pal, tex, skins);
+    course.world = new World(pal, tex, worldSeed, WORLD_LEFT, course.end);
+    course.root.add(makeLogo(pal), makeDistrict(pal));
+    const modes = makeSignpost(pal);
+    modes.position.x = MODES_SIGN_X;
+    const back = makeSignpost(pal);
+    back.position.x = DISTRICT_X + 330;
+    course.root.add(modes, back);
+    this.addCourse(course);
+    this.stage = { kind: "logo" };
+    this.snapCamera = true;
+  }
 
+  /** Practice after a run: a new course that starts at the current scoreboard. */
+  append(map: DailyMap) {
+    const from = this.course;
+    const seat = from.boardSeat;
+    const course = new Course(map, from.origin + seat.x, { x: 0, y: seat.y, z: seat.z }, this.pal, this.tex, this.skins);
+    course.world = new World(this.pal, this.tex, map.date, from.end, course.end, from.world.ends);
+    // keep the course we're leaving (it's still on screen); drop any older ones
+    while (this.courses.length > 1) this.courses.shift()!.dispose();
+    this.addCourse(course);
+    this.rebase = true;
+  }
+
+  private addCourse(course: Course) {
+    this.three.add(course.world.group, course.root);
+    this.courses.push(course);
+    course.root.add(this.effects.group);
+    this.effects.reset();
+    this.fired.clear();
+    this.prev = undefined;
+    this.sword.visible = this.swordOut = false;
+    this.invert = this.split = this.punchIn = this.shake = 0;
+    this.camElev = 0;
+    // places DOM labels pin themselves to (see anchorOnScreen)
+    this.anchors.clear();
+    const o = (x: number, y: number, z: number) => new Vector3(course.origin + x, y, z);
+    if (course.start === LOGO_SEAT) {
+      this.anchors.set("logo", o(LOGO_CENTER_X, 6, 40));
+      this.anchors.set("modes-sign", o(MODES_SIGN_X, SIGN_PLANK_Y, -50));
+      this.anchors.set("district-sign", o(DISTRICT_X + 330, SIGN_PLANK_Y, -50));
+      for (const d of DISTRICT_DOORS) this.anchors.set(`door-${d.id}`, o(d.x, 16, -110));
+    }
+    this.anchors.set("board-sign", o(course.boardX + BOARD_SIGN_DX, SIGN_PLANK_Y, -50));
+  }
+
+  private makeRunner() {
+    if (this.rig) return;
+    const { pal } = this;
     this.rig = new Rig(pal);
-    this.worldRoot.add(this.rig.root);
+    this.three.add(this.rig.root);
     // the runner's blade, which only appears for a fight (see updateSword)
     this.sword = makeKatana(pal);
     this.sword.visible = false;
@@ -139,7 +310,7 @@ export class Scene {
       [new Scarf(10, 7, pal.hero.scarf, pal.ink), 1],
       [new Scarf(7, 6.5, pal.hero.scarf, pal.ink, 1.7), -1],
     ];
-    for (const [scarf] of this.scarves) this.worldRoot.add(scarf.group);
+    for (const [scarf] of this.scarves) this.three.add(scarf.group);
     this.effects = new Effects(pal);
     this.fx = {
       effects: this.effects,
@@ -152,30 +323,85 @@ export class Scene {
       punch: (n) => (this.punchIn = Math.max(this.punchIn, n)),
       run: (slot) => this.session!.runs[slot.index],
     };
-    this.worldRoot.add(this.effects.group);
-    this.enemies = map.encounters.map((e) => {
-      const enemy = new Enemy(pal, e, map);
-      this.worldRoot.add(enemy.group);
-      return enemy;
-    });
-    this.reset();
   }
 
-  private reset() {
-    for (const o of this.obstacles) if (o) o.group.visible = true;
-    for (const e of this.enemies) e.reset();
-    this.sword.visible = this.swordOut = false;
-    this.invert = this.split = this.punchIn = 0;
-    this.effects.reset();
-    this.fired.clear();
-    this.prev = undefined;
-    this.camOffset = 0;
-    this.camElev = 0;
-    this.shake = 0;
+  // ---------- stages (driven by main.ts) ----------
+
+  /** Sit on the logo (the start menu). */
+  toLogo() {
+    this.stage = { kind: "logo" };
   }
+
+  /** Pan over to the modes district (or back to the logo). */
+  toModes(on: boolean) {
+    this.stage = { kind: on ? "modes" : "logo" };
+  }
+
+  /** Stand up on the seat, ready to jump off when the run starts. */
+  rise() {
+    this.stage = { kind: "rise", since: this.clock };
+  }
+
+  run() {
+    this.course.reset();
+    this.stage = { kind: "run" };
+  }
+
+  /** The run is over: slow down, catch breath, hop up onto the scoreboard showing `paint`. */
+  finish(paint: BoardPaint) {
+    this.course.board.paint(paint);
+    this.stage = { kind: "finish", since: this.clock };
+  }
+
+  /** Straight to sitting on the scoreboard (coming back after today's run). */
+  toBoard(paint: BoardPaint) {
+    this.course.board.paint(paint);
+    this.stage = { kind: "board" };
+    this.snapCamera = true;
+  }
+
+  /** Where the camera is looking (world x), without shake. */
+  get cameraX() {
+    return this.camX;
+  }
+
+  /** Where the camera is heading for the current stage (world x); runs follow the runner. */
+  get cameraGoalX() {
+    return this.course.origin + this.stageCenter(this.stage, this.course);
+  }
+
+  /** What the camera centres on around the run: the logo, the modes district, the scoreboard. */
+  private stageCenter(stage: Stage, course: Course): number {
+    if (stage.kind === "modes") return DISTRICT_X;
+    if (stage.kind === "finish" || stage.kind === "board") return course.boardX + 40;
+    return LOGO_CENTER_X;
+  }
+
+  /** Where a named place in the world is on screen (game-view pixels), or null if off it. */
+  anchorOnScreen(name: string): { x: number; y: number } | null {
+    const at = this.anchors.get(name);
+    if (!at) return null;
+    const v = this.projected.copy(at).project(this.camera);
+    const x = ((v.x + 1) / 2) * FRAME_W;
+    const y = ((1 - v.y) / 2) * GAME_H;
+    if (v.z > 1 || x < -40 || x > FRAME_W + 40 || y < -40 || y > GAME_H + 40) return null;
+    return { x, y };
+  }
+
+  /**
+   * Free the course we came from once it's well out of sight behind the camera (its city
+   * reaches a long way right in the far layers, so this waits until they're gone too).
+   */
+  private dropPassed(camX: number) {
+    if (this.courses.length < 2) return;
+    const prev = this.courses[0];
+    if (camX > prev.world.ends.sky + 1200) this.courses.shift()!.dispose();
+  }
+
+  // ---------- events from the session ----------
 
   onCrash(slot: Slot) {
-    const o = this.obstacles[slot.index];
+    const o = this.course.obstacles[slot.index];
     if (o && o.debris.length) {
       o.group.visible = false;
       this.effects.crash(slot.x, slot.elev, o.debris, slot.elev);
@@ -189,83 +415,209 @@ export class Scene {
     this.effects.dust(RUN_SPEED * slot.t2, slot.elev, 4, 0.8);
   }
 
+  // ---------- the frame ----------
+
   update(session: Session, realDt: number, gameDt: number) {
-    if (!this.map) return;
+    const course = this.course;
+    if (!course) return;
     this.session = session;
-    const m = motionAt(session);
-    this.phase += gameDt * STRIDE_HZ;
-    const { pose, baseElev } = evaluate(m, this.phase, session.gameT);
+    this.clock += realDt;
+    const { stage } = this;
+    const running = stage.kind === "run";
     const baseX = RUN_SPEED * session.gameT;
-    const px = baseX + pose.x;
-    // keep feet out of the floor while running
-    const sink = m.kind === "run" ? Math.min(0, lowestSole(pose)) : 0;
-    const py = baseElev + pose.y - sink;
-    this.rig.apply(pose, px, py);
+
+    // the runner: pose and place (course space), turned to the camera when sitting
+    let pose: Pose;
+    let x: number;
+    let y: number;
+    let z = 0;
+    let yaw = YAW;
+    let ground = 0;
+    let m: Motion | undefined;
+    if (running) {
+      m = motionAt(session);
+      this.phase += gameDt * STRIDE_HZ;
+      const ev = evaluate(m, this.phase, session.gameT);
+      pose = ev.pose;
+      x = baseX + pose.x;
+      // keep feet out of the floor while running
+      const sink = m.kind === "run" ? Math.min(0, lowestSole(pose)) : 0;
+      y = ev.baseElev + pose.y - sink;
+      ground = m.kind === "run" ? m.elev : m.slot.toElev;
+      if (session.gameT < HOP_DUR) {
+        // hop off the seat into the run
+        const f = session.gameT / HOP_DUR;
+        const hop = hopDownPose(f);
+        const w = smoothstep((f - 0.86) / 0.14);
+        pose = lerpPose(hop, pose, w);
+        y = lerp(hopDownY(f, course.start.y, hop), y, w);
+        z = lerp(course.start.z, 0, smoothstep(f / 0.8));
+      }
+    } else if (stage.kind === "rise") {
+      const f = smoothstep((this.clock - stage.since) / RISE_DUR);
+      const seat = course.start;
+      pose = lerpPose(sitPose(this.clock), CROUCH, f);
+      [x, y, z] = [seat.x, seat.y + pose.y, seat.z];
+      yaw = lerp(SEAT_YAW, YAW, f);
+    } else if (stage.kind === "finish") {
+      ({ pose, x, y, z, yaw } = this.finishing(course, this.clock - stage.since, realDt));
+    } else {
+      const seat = stage.kind === "board" ? course.boardSeat : course.start;
+      pose = sitPose(this.clock);
+      [x, y, z] = [seat.x, seat.y + pose.y, seat.z];
+      yaw = SEAT_YAW;
+    }
+    const px = course.origin + x;
+    this.rig.setYaw(yaw);
+    this.rig.apply(pose, px, y, z);
+
     // the strike's blink: the runner is gone between vanishing and reappearing
-    const blink = m.kind === "action" && m.slot.action === "strike" && m.p > STRIKE_HIDDEN[0] && m.p < STRIKE_HIDDEN[1];
+    const blink = !!m && m.kind === "action" && m.slot.action === "strike" && m.p > STRIKE_HIDDEN[0] && m.p < STRIKE_HIDDEN[1];
     this.rig.root.visible = !blink;
+    const dt = running ? gameDt : realDt;
     for (const [scarf, side] of this.scarves) {
-      scarf.update(this.rig.scarfAnchor(this.anchor, side), gameDt);
+      scarf.update(this.rig.scarfAnchor(this.anchor, side), dt);
       scarf.group.visible = !blink;
     }
-    this.updateSword(session);
-    const groundY = m.kind === "run" ? m.elev : m.slot.toElev;
+    if (running) {
+      this.updateSword(session);
+      this.moveEffects(m!, x, ground, gameDt);
+    } else {
+      this.sword.visible = this.swordOut = false;
+    }
 
-    // one-shot effect beats
+    this.updateCamera(stage, course, baseX, pose, y, ground, m, realDt, gameDt);
+
+    for (const o of course.obstacles) if (o?.spin) o.spin.rotation.z -= gameDt * 14;
+    // enemies stand where they wait even before the run (off to the right of the logo)
+    for (const e of course.enemies) e.update(session, this.fx, gameDt);
+    this.effects.update(dt);
+
+    this.invert = Math.max(0, this.invert - realDt);
+    this.split = Math.max(0, this.split - realDt * 2.5);
+    this.riso.render(this.three, this.camera, running ? session.slowness : 0, this.invert > 0 ? 1 : 0, this.split);
+  }
+
+  /** The run-out: slow to a stop, hands on knees, then hop up and sit on the scoreboard. */
+  private finishing(course: Course, t: number, realDt: number) {
+    const xEnd = RUN_SPEED * course.map.endT;
+    const hopAt = SLOW_DUR + CATCH_BREATH;
+    if (t < SLOW_DUR) {
+      // decelerate evenly; the stride slows with the speed
+      const k = 1 - t / SLOW_DUR;
+      this.phase += realDt * STRIDE_HZ * k;
+      const x = xEnd + RUN_SPEED * (t - (t * t) / (2 * SLOW_DUR));
+      const pose = lerpPose(runPose(this.phase, 0), breathePose(this.clock), smoothstep((t - SLOW_DUR + 0.2) / 0.2));
+      return { pose, x, y: pose.y, z: 0, yaw: YAW };
+    }
+    if (t < hopAt) {
+      const pose = breathePose(this.clock);
+      return { pose, x: course.stopX, y: pose.y, z: 0, yaw: YAW };
+    }
+    const f = Math.min(1, (t - hopAt) / HOP_UP_DUR);
+    if (f >= 1) this.stage = { kind: "board" };
+    const seat = course.boardSeat;
+    const pose = lerpPose(hopUpPose(f), sitPose(this.clock), smoothstep((f - 0.86) / 0.14));
+    const move = smoothstep((f - 0.3) / 0.55);
+    return {
+      pose,
+      x: lerp(course.stopX, seat.x, move),
+      y: hopUpY(f, seat.y, pose),
+      z: lerp(0, seat.z, move),
+      yaw: lerp(YAW, SEAT_YAW, smoothstep((f - 0.4) / 0.5)),
+    };
+  }
+
+  /** One-shot beats, landing dust and trails for the move underway (course space). */
+  private moveEffects(m: Motion, x: number, ground: number, gameDt: number) {
     if (m.kind !== "run") {
       const mfx = MOVE_FX[m.slot.action];
       for (const b of (m.kind === "action" ? mfx.beats : mfx.crashBeats) ?? []) {
         const key = `${m.kind}:${m.slot.index}:${b.p}`;
         if (m.p >= b.p && !this.fired.has(key)) {
           this.fired.add(key);
-          b.fire(this.fx, m.slot, px, groundY);
+          b.fire(this.fx, m.slot, x, ground);
         }
       }
     }
     // landing dust when a move hands back to running
-    if (this.prev && this.prev.kind !== "run" && m.kind === "run") {
-      this.effects.dust(px, m.elev, 5, 0.8);
-    }
+    if (this.prev && this.prev.kind !== "run" && m.kind === "run") this.effects.dust(x, m.elev, 5, 0.8);
     const trail = m.kind === "action" ? MOVE_FX[m.slot.action].trail : undefined;
     if (m.kind === "action" && trail && m.p > trail.p0 && m.p < trail.p1) {
       this.trailT += gameDt;
       if (this.trailT > trail.every) {
         this.trailT = 0;
         this.trailFoot = !this.trailFoot;
-        trail.fire(this.fx, m.slot, px, this.rig.footAnchor(this.footPos, this.trailFoot));
+        const foot = this.rig.footAnchor(this.footPos, this.trailFoot);
+        foot.x -= this.course.origin;
+        trail.fire(this.fx, m.slot, x, foot);
       }
     }
     this.prev = m;
+  }
 
-    // camera: follow the timeline exactly, ease the runner's own offset and elevation
-    const ease = 1 - Math.exp(-6 * Math.max(gameDt, realDt * 0.25));
-    // the strike's blink jumps the runner ahead; the camera holds its pace so the enemy
-    // stays in frame for the "already cut" beat
-    const striking = m.kind === "action" && m.slot.action === "strike";
-    this.camOffset += ((striking ? 0 : pose.x) - this.camOffset) * ease;
+  /**
+   * During a run the camera follows the timeline exactly and eases the runner's own offset
+   * and height. Around the run it eases over to whatever the stage is about (the logo, the
+   * modes district, the scoreboard).
+   */
+  private updateCamera(
+    stage: Stage,
+    course: Course,
+    baseX: number,
+    pose: Pose,
+    y: number,
+    ground: number,
+    m: Motion | undefined,
+    realDt: number,
+    gameDt: number,
+  ) {
+    const anchorX = course.origin + baseX;
+    if (this.rebase) {
+      // a new course took over: keep the camera exactly where it was
+      this.camOffset += this.lastAnchor - anchorX;
+      this.rebase = false;
+    }
+    this.lastAnchor = anchorX;
+
+    let target: number;
+    let elevTarget = 0;
+    let ease: number;
+    if (stage.kind === "run") {
+      ease = 1 - Math.exp(-6 * Math.max(gameDt, realDt * 0.25));
+      // the strike's blink jumps the runner ahead; the camera holds its pace so the enemy
+      // stays in frame for the "already cut" beat
+      const striking = m?.kind === "action" && m.slot.action === "strike";
+      target = striking ? 0 : pose.x;
+      // after the hop off the seat, ease from wherever the menu had the camera
+      if (this.session!.gameT < HOP_DUR) ease = Math.min(ease, 1 - Math.exp(-3 * realDt));
+      elevTarget = Math.max(0, Math.min(y - 42, Math.max(ground, y - pose.y)));
+    } else {
+      target = this.stageCenter(stage, course) - baseX - RUNNER_LEAD;
+      ease = 1 - Math.exp(-3 * realDt);
+    }
+    if (this.snapCamera || reduceMotion()) {
+      ease = 1;
+      this.snapCamera = false;
+    }
+    this.camOffset += (target - this.camOffset) * ease;
     // never let a stalled runner drift off the left edge
-    this.camOffset = Math.min(this.camOffset, pose.x + 25);
-    const elevTarget = Math.min(baseElev + pose.y - 42, Math.max(groundY, baseElev));
-    this.camElev += (Math.max(0, elevTarget) * 0.7 - this.camElev) * ease;
+    if (stage.kind === "run") this.camOffset = Math.min(this.camOffset, pose.x + 25);
+    this.camElev += (elevTarget * 0.7 - this.camElev) * ease;
+
     this.shake = Math.max(0, this.shake - realDt);
     const amp = this.shake * 22;
-    const camX = baseX + this.camOffset + RUNNER_LEAD;
+    const camX = anchorX + this.camOffset + RUNNER_LEAD;
+    this.camX = camX;
+    this.dropPassed(camX);
     // punch-in towards the action, easing back out
     this.punchIn = Math.max(0, this.punchIn - realDt * 2.2);
     const dist = CAM_DIST * (1 - 0.14 * smoothstep(this.punchIn));
     this.camera.position.set(camX + (Math.random() - 0.5) * amp, CAM_Y + this.camElev + (Math.random() - 0.5) * amp, dist);
     this.camera.lookAt(camX, LOOK_Y + this.camElev, 0);
-
+    this.camera.updateMatrixWorld();
     this.sun.position.set(camX - 420, 760, 620);
     this.sun.target.position.set(camX, 0, 0);
-
-    for (const o of this.obstacles) if (o?.spin) o.spin.rotation.z -= gameDt * 14;
-    for (const e of this.enemies) e.update(session, this.fx, gameDt);
-    this.effects.update(gameDt);
-
-    this.invert = Math.max(0, this.invert - realDt);
-    this.split = Math.max(0, this.split - realDt * 2.5);
-    this.riso.render(this.three, this.camera, session.slowness, this.invert > 0 ? 1 : 0, this.split);
   }
 
   /**
@@ -274,10 +626,11 @@ export class Scene {
    */
   private updateSword(session: Session) {
     const t = session.gameT;
+    const { map, origin } = this.course;
     let out: Slot | undefined;
-    for (const e of this.map!.encounters) {
+    for (const e of map.encounters) {
       for (const i of [e.parry, e.strike]) {
-        const s = this.map!.slots[i];
+        const s = map.slots[i];
         const missed = session.runs[i].state === "missed";
         if (t >= s.t1 && t < (missed ? s.t2 : s.t2 + s.actionDur * 0.9)) out = s;
       }
@@ -286,17 +639,23 @@ export class Scene {
       this.swordOut = !!out;
       const at = this.sword.getWorldPosition(this.anchor);
       const fizzle = !out && this.swordSlot && session.runs[this.swordSlot.index].state === "missed";
-      this.effects.ink(at.x, at.y, fizzle ? 10 : 6, fizzle ? 1.3 : 0.8);
-      if (fizzle) this.effects.text(at.x + 10, at.y + 50, "FZZT");
+      this.effects.ink(at.x - origin, at.y, fizzle ? 10 : 6, fizzle ? 1.3 : 0.8);
+      if (fizzle) this.effects.text(at.x - origin + 10, at.y + 50, "FZZT");
     }
     this.swordSlot = out ?? this.swordSlot;
     this.sword.visible = this.swordOut && this.rig.root.visible;
   }
 }
 
+/**
+ * Remove a tree and free what it owns on the GPU: geometry, and materials made for it.
+ * Textures are left alone; most are shared (skins, palettes) and freed with their owner.
+ */
 function disposeTree(root: Object3D) {
   root.parent?.remove(root);
   root.traverse((o) => {
-    if (o instanceof Mesh) o.geometry.dispose();
+    if (!(o instanceof Mesh)) return;
+    o.geometry.dispose();
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
   });
 }
