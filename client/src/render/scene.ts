@@ -29,7 +29,6 @@ import {
   SEAT_YAW,
   sitPose,
 } from "./character/stage";
-import { Scarf } from "./character/scarf";
 import { Effects } from "./effects";
 import { Enemy } from "./enemy";
 import {
@@ -173,7 +172,6 @@ export class Scene {
   private skins!: SkinBook;
   private courses: Course[] = [];
   private rig!: Rig;
-  private scarves: [Scarf, number][] = []; // tail + which side of the neck it leaves from
   private anchor = new Vector3();
   private effects!: Effects;
   private phase = 0;
@@ -309,11 +307,8 @@ export class Scene {
     this.sword = makeKatana(pal);
     this.sword.visible = false;
     this.rig.hold(this.sword);
-    this.scarves = [
-      [new Scarf(10, 7, pal.hero.scarf, pal.ink), 1],
-      [new Scarf(7, 6.5, pal.hero.scarf, pal.ink, 1.7), -1],
-    ];
-    for (const [scarf] of this.scarves) this.three.add(scarf.group);
+    // the look's scarf tails or cape simulate in world space
+    for (const a of this.rig.attachments) this.three.add(a.group);
     this.effects = new Effects(pal);
     this.fx = {
       effects: this.effects,
@@ -479,10 +474,7 @@ export class Scene {
     const blink = !!hidden && m!.kind === "action" && m!.p > hidden[0] && m!.p < hidden[1];
     this.rig.root.visible = !blink;
     const dt = running ? gameDt : realDt;
-    for (const [scarf, side] of this.scarves) {
-      scarf.update(this.rig.scarfAnchor(this.anchor, side), dt);
-      scarf.group.visible = !blink;
-    }
+    this.rig.updateAttachments(dt, !blink);
     if (running) {
       this.updateSword(session);
       this.moveEffects(m!, x, ground, gameDt);

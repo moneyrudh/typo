@@ -12,7 +12,7 @@ import {
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { inked, toon } from "../materials";
 import type { Outfit, Palette } from "../palette";
-import { HEAD, LOOKS, type LookKit, type RigLook } from "./looks";
+import { FIT, HEAD, LOOKS, type Attachment, type Fit, type Look, type LookKit, type RigLook } from "./looks";
 import { DIM, type Pose } from "./pose";
 
 // The hero: athletic proportions (broad shoulders, slim waist, smaller head), spiky hair,
@@ -23,6 +23,8 @@ import { DIM, type Pose } from "./pose";
 //
 // The same rig dresses enemies: an outfit colours the body and a look (see looks.ts) builds
 // what's around the neck and the head. `facing: -1` mirrors the body to face the runner.
+
+export type Bone = "chest" | "head";
 
 export type RigOptions = { outfit?: Outfit; look?: RigLook; facing?: 1 | -1 };
 
@@ -42,10 +44,13 @@ export class Rig {
   private armN: LimbRig;
   private armF: LimbRig;
   private head = new Group();
+  /** Things that move on their own (scarf tails, a cape): add their groups to the scene. */
+  readonly attachments: Attachment[];
 
-  constructor(pal: Palette, { outfit, look = "hero", facing = 1 }: RigOptions = {}) {
+  /** Without options, it's the runner, dressed as the biome's palette says. */
+  constructor(pal: Palette, { outfit, look, facing = 1 }: RigOptions = {}) {
     const { ink } = pal;
-    const hero = outfit ?? pal.hero;
+    const hero = outfit ?? pal.hero.outfit;
     const jacket = toon(hero.jacket);
     const trim = toon(hero.trim);
     const skin = toon(pal.skin);
@@ -56,6 +61,9 @@ export class Rig {
     const gloves = toon(hero.gloves);
     const scarf = toon(hero.scarf);
     const part = (g: BufferGeometry, m: ReturnType<typeof toon>, t = LINE) => inked(g, m, t, ink);
+    const dress: Look = LOOKS[look ?? pal.hero.look];
+    const fit: Fit = { ...FIT, ...dress.fit };
+    const accent = toon(hero.scarf);
 
     // facing -1 mirrors the body in x; turning by -YAW keeps it angled towards the camera
     this.root.rotation.y = YAW * facing;
@@ -66,28 +74,39 @@ export class Rig {
     const pelvis = part(new RoundedBoxGeometry(16, 12, 18, 3, 5), pants);
     pelvis.position.y = -1;
     this.body.add(pelvis);
-    const belt = part(new TorusGeometry(8.6, 1.5, 6, 20), trim, 1);
-    belt.rotation.x = Math.PI / 2;
-    belt.scale.set(0.95, 1.08, 1);
-    belt.position.y = 4;
-    this.body.add(belt);
+    if (fit.belt) {
+      const belt = part(new TorusGeometry(8.6, 1.5, 6, 20), trim, 1);
+      belt.rotation.x = Math.PI / 2;
+      belt.scale.set(0.95, 1.08, 1);
+      belt.position.y = 4;
+      this.body.add(belt);
+    }
 
-    // legs: full-length trousers into chunky boots
+    // legs: full-length trousers (fitted or wide) into chunky shoes (ankle boots or high-tops)
+    const { girth: lg, cuff: jogger } = fit.legs;
     const makeLeg = (z: number, far: boolean): LimbRig => {
       const hip = new Object3D();
       hip.position.set(0, DIM.HIP_Y, z);
-      const thigh = part(new CapsuleGeometry(5.4, DIM.THIGH - 6, 4, 10), pants);
+      const thigh = part(new CapsuleGeometry(5.4 * lg, DIM.THIGH - 6, 4, 10), pants);
       thigh.position.y = -DIM.THIGH / 2;
       hip.add(thigh);
       const knee = new Object3D();
       knee.position.y = -DIM.THIGH;
       hip.add(knee);
-      const shin = part(new CapsuleGeometry(4.4, DIM.SHIN - 6, 4, 10), pants);
+      const shin = part(new CapsuleGeometry(4.4 * lg, DIM.SHIN - 6, 4, 10), pants);
       shin.position.y = -DIM.SHIN / 2 + 1;
       knee.add(shin);
-      const cuff = part(new CapsuleGeometry(5.2, 5, 3, 12), boots);
-      cuff.position.y = -DIM.SHIN + 3.5;
+      // the shoe's collar: round the ankle, or a high-top up the shin in the accent colour
+      const high = fit.collar;
+      const cuff = part(new CapsuleGeometry(5.2 + 0.4 * high, 5 + 7 * high, 3, 12), high ? accent : boots);
+      cuff.position.y = -DIM.SHIN + 3.5 + 3.5 * high;
       knee.add(cuff);
+      if (jogger) {
+        // joggers gather into a cuff sitting on top of the shoe
+        const band = part(new CapsuleGeometry(4.6 * lg, 2.5, 3, 12), pants, 1.2);
+        band.position.y = -DIM.SHIN + 9 + 7 * high;
+        knee.add(band);
+      }
       const ankle = new Object3D();
       ankle.position.y = -DIM.SHIN;
       knee.add(ankle);
@@ -115,17 +134,20 @@ export class Rig {
     torso.scale.set(0.78, 1, 1.08);
     torso.position.y = DIM.CHEST / 2;
     this.chest.add(torso);
-    const zip = part(new RoundedBoxGeometry(2.4, DIM.CHEST + 2, 3, 1, 1), trim, 0.8);
-    zip.position.set(9.4, DIM.CHEST / 2, 0);
-    zip.rotation.z = -0.12;
-    this.chest.add(zip);
-    for (const z of [12.5, -12.5]) {
-      const pad = part(new SphereGeometry(6.2, 12, 10), jacket);
-      pad.position.set(0, DIM.CHEST - 2, z);
-      this.chest.add(pad);
+    if (fit.zip) {
+      const zip = part(new RoundedBoxGeometry(2.4, DIM.CHEST + 2, 3, 1, 1), trim, 0.8);
+      zip.position.set(9.4, DIM.CHEST / 2, 0);
+      zip.rotation.z = -0.12;
+      this.chest.add(zip);
+    }
+    if (fit.pads) {
+      for (const z of [12.5, -12.5]) {
+        const pad = part(new SphereGeometry(6.2, 12, 10), jacket);
+        pad.position.set(0, DIM.CHEST - 2, z);
+        this.chest.add(pad);
+      }
     }
     const kit: LookKit = { part, mat: { jacket, trim, skin, hair, scarf }, ink, chest: this.chest, head: this.head };
-    const dress = LOOKS[look];
     dress.neckwear(kit);
 
     // head
@@ -137,24 +159,36 @@ export class Rig {
     this.head.position.y = DIM.NECK + HEAD - 1;
     this.neck.add(this.head);
     dress.head(kit);
+    this.attachments = dress.attach?.(hero, ink) ?? [];
 
-    // arms: jacket sleeves, trim cuffs, gloves
+    // arms: long sleeves with trim cuffs, or short baggy sleeves and bare forearms; gloves
+    const short = fit.sleeves === "short";
     const makeArm = (z: number, far: boolean): LimbRig => {
       const sh = new Object3D();
       sh.position.set(0, DIM.CHEST - DIM.SHOULDER_DROP, z);
-      const upper = part(new CapsuleGeometry(4.5, DIM.UPPER_ARM - 4, 4, 10), jacket);
+      const upper = part(new CapsuleGeometry(4.5, DIM.UPPER_ARM - 4, 4, 10), short ? skin : jacket);
       upper.position.y = -DIM.UPPER_ARM / 2;
       sh.add(upper);
+      if (short) {
+        // the sleeve: a rounded cap over the shoulder joint, then down the upper arm
+        const top = part(new SphereGeometry(5.4, 12, 10), jacket);
+        sh.add(top);
+        const sleeve = part(new CylinderGeometry(5.2, 5.8, DIM.UPPER_ARM * 0.62, 12), jacket);
+        sleeve.position.y = -DIM.UPPER_ARM * 0.3;
+        sh.add(sleeve);
+      }
       const elbow = new Object3D();
       elbow.position.y = -DIM.UPPER_ARM;
       sh.add(elbow);
-      const fore = part(new CapsuleGeometry(3.9, DIM.FOREARM - 5, 4, 10), jacket);
+      const fore = part(new CapsuleGeometry(3.9, DIM.FOREARM - 5, 4, 10), short ? skin : jacket);
       fore.position.y = -DIM.FOREARM / 2 + 1;
       elbow.add(fore);
-      const cuffRing = part(new TorusGeometry(3.7, 1.3, 6, 14), trim, 0.8);
-      cuffRing.rotation.x = Math.PI / 2;
-      cuffRing.position.y = -DIM.FOREARM + 3;
-      elbow.add(cuffRing);
+      if (!short) {
+        const cuffRing = part(new TorusGeometry(3.7, 1.3, 6, 14), trim, 0.8);
+        cuffRing.rotation.x = Math.PI / 2;
+        cuffRing.position.y = -DIM.FOREARM + 3;
+        elbow.add(cuffRing);
+      }
       const wrist = new Object3D();
       wrist.position.y = -DIM.FOREARM;
       elbow.add(wrist);
@@ -175,11 +209,6 @@ export class Rig {
     this.armN.end.add(obj);
   }
 
-  /** World position of a point in head space, e.g. where a headband's tails leave (call after apply). */
-  headPoint(out: Vector3, x: number, y: number, z: number): Vector3 {
-    this.root.updateMatrixWorld(true);
-    return this.head.localToWorld(out.set(x, y, z));
-  }
 
   /** Turn the whole body (radians about y). The default is a slight turn to the camera. */
   setYaw(yaw = YAW) {
@@ -210,10 +239,23 @@ export class Rig {
     return (near ? this.legN : this.legF).end.localToWorld(out.set(4.5, -DIM.ANKLE, 0));
   }
 
-  /** World position where a scarf tail leaves the neck (call after apply). */
-  scarfAnchor(out: Vector3, side: number): Vector3 {
+  /** World position of a point on a bone (chest or head space; call after apply). */
+  point(bone: Bone, out: Vector3, x: number, y: number, z: number): Vector3 {
     this.root.updateMatrixWorld(true);
-    return this.chest.localToWorld(out.set(-6, DIM.CHEST + 1, side * 3));
+    return this.bone(bone).localToWorld(out.set(x, y, z));
+  }
+
+  /** A bone, to read where it is and which way it faces (don't move it). */
+  bone(bone: Bone): Object3D {
+    return bone === "chest" ? this.chest : this.head;
+  }
+
+  /** Move the look's attachments (scarf tails, a cape) along with the body. */
+  updateAttachments(dt: number, visible = true) {
+    for (const a of this.attachments) {
+      a.update(this, dt);
+      a.group.visible = visible;
+    }
   }
 }
 

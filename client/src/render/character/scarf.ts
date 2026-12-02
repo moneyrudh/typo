@@ -1,7 +1,7 @@
 import { CatmullRomCurve3, Group, Mesh, TubeGeometry, Vector3 } from "three";
 import { outlineMaterial, toon } from "../materials";
 
-// A scarf tail simulated as a verlet chain in world space. Air drag makes it stream out
+// A scarf tail (or a lock of hair) simulated as a verlet chain in world space. Air drag makes it stream out
 // behind the runner, gravity droops it, and a travelling wave makes it flutter. It runs
 // on game time, so it slows down with the slow-mo.
 
@@ -24,6 +24,8 @@ export class Scarf {
     color: number,
     ink: number,
     private readonly phase = 0,
+    /** Thickness of the ribbon. */
+    private readonly radius = 3.4,
   ) {
     for (let i = 0; i < count; i++) {
       this.pts.push(new Vector3());
@@ -45,9 +47,14 @@ export class Scarf {
     this.layout();
   }
 
-  /** `anchor` is in world space (converted into the scarf's parent's space). */
+  /**
+   * `anchor` is in world space. The sim runs in the group's own space, which is squashed in
+   * depth (see the constructor), so converting through the group keeps the ribbon exactly at
+   * the anchor's depth wherever it is (not pulled towards z = 0).
+   */
   update(anchor: Vector3, dt: number) {
-    this.group.parent?.worldToLocal(anchor);
+    this.group.updateWorldMatrix(true, false);
+    this.group.worldToLocal(anchor);
     if (this.pts[0].distanceTo(anchor) > 120) this.reset(anchor);
     if (dt > 0) {
       this.t += dt;
@@ -79,7 +86,7 @@ export class Scarf {
 
   /** Rebuild the ribbon along the simulated points: one continuous mesh, one outline. */
   private layout() {
-    const geo = new TubeGeometry(this.curve, this.count * 3, 3.4, 6, false);
+    const geo = new TubeGeometry(this.curve, this.count * 3, this.radius, 6, false);
     this.body.geometry.dispose();
     this.body.geometry = geo;
     this.shell.geometry = geo;
