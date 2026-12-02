@@ -1,11 +1,11 @@
 import "./style.css";
-import { FRAME_H, FRAME_W } from "./config";
 import { generateDailyMap, generatePracticeMap, msUntilNextDay, todayString } from "./content/generator";
 import { CONTAINER_SKINS, SKIN_COUNT } from "./content/skins";
 import { history, historyStats } from "./game/history";
 import { Session } from "./game/session";
 import type { DailyMap, Slot } from "./game/types";
 import { Keyboard } from "./input/keyboard";
+import { fit, view } from "./layout";
 import { applyPaletteToCss, HERO_STYLES, PALETTES } from "./render/palette";
 import { Scene } from "./render/scene";
 import { startGrain } from "./ui/grain";
@@ -25,19 +25,13 @@ const frame = document.getElementById("frame")!;
 const overlay = document.getElementById("overlay")!;
 const status = document.getElementById("panel-status")!;
 
-const safeProbe = document.createElement("div");
-safeProbe.style.cssText =
-  "position:fixed;visibility:hidden;pointer-events:none;padding:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)";
-document.body.appendChild(safeProbe);
-
-/** Scale the fixed frame to fit the screen, clear of notches and home indicators. */
-function fitScale(): number {
-  // read the resolved env(safe-area-inset-*) values off a probe element's padding
-  const css = getComputedStyle(safeProbe);
-  const inset = (side: string) => parseFloat(css.getPropertyValue(`padding-${side}`)) || 0;
-  const vw = (window.visualViewport?.width ?? window.innerWidth) - inset("left") - inset("right");
-  const vh = (window.visualViewport?.height ?? window.innerHeight) - inset("top") - inset("bottom");
-  return Math.min(vw / FRAME_W, vh / FRAME_H);
+/** Fit the frame to the screen and hand its size to the CSS. */
+function layout() {
+  fit();
+  frame.style.setProperty("--scale", String(view.scale));
+  frame.style.setProperty("--frame-w", `${view.w}px`);
+  frame.style.setProperty("--frame-h", `${view.h}px`);
+  frame.style.setProperty("--game-h", `${view.gameH}px`);
 }
 
 function renderResolution(scale: number) {
@@ -59,18 +53,16 @@ async function main() {
   if (import.meta.env.DEV) devHero(map);
   applyPaletteToCss(PALETTES[map.biome]);
 
-  let scale = fitScale();
-  frame.style.setProperty("--scale", String(scale));
+  layout();
 
   await loadFonts();
-  const scene = await Scene.create(document.getElementById("game")!, renderResolution(scale));
+  const scene = await Scene.create(document.getElementById("game")!, renderResolution(view.scale));
   const hud = new Hud();
   startGrain(document.getElementById("grain")!);
 
   window.addEventListener("resize", () => {
-    scale = fitScale();
-    frame.style.setProperty("--scale", String(scale));
-    scene.setResolution(renderResolution(scale));
+    layout();
+    scene.resize(renderResolution(view.scale));
   });
 
   let mode: Mode = "menu";

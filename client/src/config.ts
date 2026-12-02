@@ -1,11 +1,15 @@
-// Fixed logical frame. Everything is laid out in these units and scaled to fit.
+// The smallest logical frame (portrait). Everything is laid out in these units and scaled so
+// this always fits; a screen with a different shape gets a frame that's wider or taller in
+// the same units (see layout.ts), so the game fills it edge to edge.
 export const FRAME_W = 450;
 export const FRAME_H = 800;
-export const GAME_H = 464; // top ~58% is the game view, the rest is HUD + keyboard
+export const GAME_H = 464; // the game view's height in the smallest frame
+export const PANEL_H = FRAME_H - GAME_H; // status + keyboard; extra height goes to the game
 
 // World
 export const GROUND_Y = 384; // y of the ground surface inside the game view
-export const RUNNER_SCREEN_X = 80; // where the runner sits on screen
+export const RUNNER_SCREEN_X = 80; // where the runner sits on screen (at least)
+export const MAX_AHEAD = 620; // on wide screens the runner moves right so no more than this is visible ahead
 export const RUN_SPEED = 340; // world units per game-second
 
 // Word windows (see ROADMAP §2.1)
