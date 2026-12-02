@@ -9,7 +9,8 @@ import {
   Vector3,
   type Object3D,
 } from "three";
-import { FRAME_W, GAME_H, RUN_SPEED, RUNNER_SCREEN_X } from "../config";
+import { GAME_H, RUN_SPEED } from "../config";
+import { runnerScreenX, view } from "../layout";
 import { lerp, smoothstep } from "../engine/math";
 import { motionAt, type Motion } from "../game/motion";
 import type { Session } from "../game/session";
@@ -55,11 +56,9 @@ import { makeSky, World } from "./world";
 export type { BoardPaint } from "./landmarks";
 
 
-const FOV = 30;
-const CAM_DIST = 866; // world units per frame height at z = 0 ≈ GAME_H
+const CAM_DIST = 866; // with the FOV from the view's height, one world unit at z = 0 is one px
 const CAM_Y = 281; // camera sits above and looks slightly down so box tops read in 3D
 const LOOK_Y = 159;
-const RUNNER_LEAD = (FRAME_W / 2 - RUNNER_SCREEN_X) * 1.02;
 const STRIDE_HZ = 1.5;
 
 const HOP_DUR = 0.6; // game-seconds hopping off the seat at the start of a run
@@ -71,8 +70,8 @@ const HOP_UP_DUR = 0.75; // real seconds hopping up onto the scoreboard
 const STOP_RUN = (RUN_SPEED * SLOW_DUR) / 2;
 const MODES_SIGN_X = -305;
 const BOARD_SIGN_DX = 232;
-const WORLD_LEFT = -1750; // the city starts here, left of the modes district
-const WORLD_TAIL = 900; // and runs on this far past a course's scoreboard
+const WORLD_LEFT = -2500; // the city starts here, left of the modes district (wide screens too)
+const WORLD_TAIL = 1300; // and runs on this far past a course's scoreboard
 
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
@@ -165,7 +164,7 @@ class Course {
 
 export class Scene {
   private three = new ThreeScene();
-  private camera = new PerspectiveCamera(FOV, FRAME_W / GAME_H, 10, 7000);
+  private camera = new PerspectiveCamera(30, 1, 10, 7000);
   private sun = new DirectionalLight(0xffffff, 2.1);
   private pal!: Palette;
   private tex!: Textures;
@@ -205,8 +204,6 @@ export class Scene {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
-    sc.left = -520;
-    sc.right = 620;
     sc.top = 420;
     sc.bottom = -260;
     sc.near = 10;
@@ -215,16 +212,36 @@ export class Scene {
     this.sun.shadow.normalBias = 0.6;
     this.three.add(this.sun, this.sun.target);
     this.three.add(this.camera);
+    this.frameView();
+  }
+
+  /** Fit the camera and the shadows to the view's size (see layout.ts). */
+  private frameView() {
+    this.camera.aspect = view.w / view.gameH;
+    this.camera.fov = (2 * Math.atan(view.gameH / 2 / CAM_DIST) * 180) / Math.PI;
+    this.camera.updateProjectionMatrix();
+    // the sun's shadows cover the view plus the far rows the perspective reveals
+    const sc = this.sun.shadow.camera;
+    sc.left = -(view.w / 2 + 295);
+    sc.right = view.w / 2 + 395;
+    sc.updateProjectionMatrix();
+  }
+
+  /** How far the camera centre sits ahead of the runner. */
+  private get lead() {
+    return (view.w / 2 - runnerScreenX()) * 1.02;
   }
 
   static async create(host: HTMLElement, pixelRatio: number): Promise<Scene> {
-    const riso = new RisoRenderer(FRAME_W, GAME_H, pixelRatio, PALETTES.city.spotB);
+    const riso = new RisoRenderer(view.w, view.gameH, pixelRatio, PALETTES.city.spotB);
     host.appendChild(riso.canvas);
     return new Scene(riso);
   }
 
-  setResolution(pixelRatio: number) {
-    this.riso.setPixelRatio(Math.min(2.5, pixelRatio));
+  /** The screen changed size (or density): refit the camera and the render targets. */
+  resize(pixelRatio: number) {
+    this.riso.setSize(view.w, view.gameH, Math.min(2.5, pixelRatio));
+    this.frameView();
   }
 
   private get course(): Course {
@@ -380,9 +397,9 @@ export class Scene {
     const at = this.anchors.get(name);
     if (!at) return null;
     const v = this.projected.copy(at).project(this.camera);
-    const x = ((v.x + 1) / 2) * FRAME_W;
-    const y = ((1 - v.y) / 2) * GAME_H;
-    if (v.z > 1 || x < -40 || x > FRAME_W + 40 || y < -40 || y > GAME_H + 40) return null;
+    const x = ((v.x + 1) / 2) * view.w;
+    const y = ((1 - v.y) / 2) * view.gameH;
+    if (v.z > 1 || x < -40 || x > view.w + 40 || y < -40 || y > view.gameH + 40) return null;
     return { x, y };
   }
 
@@ -588,7 +605,7 @@ export class Scene {
       if (this.session!.gameT < HOP_DUR) ease = Math.min(ease, 1 - Math.exp(-3 * realDt));
       elevTarget = Math.max(0, Math.min(y - 42, Math.max(ground, y - pose.y)));
     } else {
-      target = this.stageCenter(stage, course) - baseX - RUNNER_LEAD;
+      target = this.stageCenter(stage, course) - baseX - this.lead;
       ease = 1 - Math.exp(-3 * realDt);
     }
     if (this.snapCamera || reduceMotion()) {
@@ -602,14 +619,16 @@ export class Scene {
 
     this.shake = Math.max(0, this.shake - realDt);
     const amp = this.shake * 22;
-    const camX = anchorX + this.camOffset + RUNNER_LEAD;
+    const camX = anchorX + this.camOffset + this.lead;
     this.camX = camX;
     this.dropPassed(camX);
     // punch-in towards the action, easing back out
     this.punchIn = Math.max(0, this.punchIn - realDt * 2.2);
     const dist = CAM_DIST * (1 - 0.14 * smoothstep(this.punchIn));
-    this.camera.position.set(camX + (Math.random() - 0.5) * amp, CAM_Y + this.camElev + (Math.random() - 0.5) * amp, dist);
-    this.camera.lookAt(camX, LOOK_Y + this.camElev, 0);
+    // a taller view keeps the street where it was and shows more sky above
+    const lift = (view.gameH - GAME_H) / 2 + this.camElev;
+    this.camera.position.set(camX + (Math.random() - 0.5) * amp, CAM_Y + lift + (Math.random() - 0.5) * amp, dist);
+    this.camera.lookAt(camX, LOOK_Y + lift, 0);
     this.camera.updateMatrixWorld();
     this.sun.position.set(camX - 420, 760, 620);
     this.sun.target.position.set(camX, 0, 0);

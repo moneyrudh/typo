@@ -34,28 +34,26 @@ body {
 }
 
 body {
-  background:
-    radial-gradient(circle at 20% 15%, color-mix(in srgb, var(--spot-b) 45%, transparent), transparent 55%),
-    radial-gradient(circle at 85% 85%, color-mix(in srgb, var(--spot-a) 40%, transparent), transparent 55%),
-    var(--ink);
+  /* shows only in the notch / home-indicator strips around the frame */
+  background: var(--paper-dark);
   font-family: var(--ui);
   color: var(--ink);
 }
 
-/* Fixed logical frame, scaled to fit by main.ts */
+/* The logical frame, sized to the screen's shape and scaled to fill it by layout.ts */
 #frame {
   position: fixed;
-  /* centred in the area clear of the notch / home indicator */
-  left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2);
-  top: calc(50% + (var(--safe-top) - var(--safe-bottom)) / 2);
+  /* the area clear of the notch / home indicator */
+  left: var(--safe-left);
+  top: var(--safe-top);
   width: var(--frame-w);
   height: var(--frame-h);
-  transform-origin: 50% 50%;
-  transform: translate(-50%, -50%) scale(var(--scale, 1));
+  transform-origin: 0 0;
+  transform: scale(var(--scale, 1));
   background: var(--paper);
   overflow: hidden;
-  border-radius: 6px;
-  box-shadow: 0 20px 60px rgb(0 0 0 / 0.45);
+  /* wide frames lay some screens out differently (see @container below) */
+  container-type: inline-size;
 }
 
 #game {
@@ -448,7 +446,8 @@ body {
   right: 0;
   bottom: 0;
   display: none;
-  background: var(--paper);
+  /* the same paper as the keyboard panel it covers, so the bottom doesn't change shade */
+  background: var(--paper-dark);
   border-top: 4px solid var(--ink);
 }
 #frame.ui-open #dock-bg {
@@ -618,6 +617,13 @@ body {
   gap: 10px;
   width: 100%;
   max-width: 330px;
+}
+/* a wide frame has room across but not down: the stats go in one row */
+@container (min-width: 720px) {
+  .stats {
+    grid-template-columns: repeat(4, 1fr);
+    max-width: 680px;
+  }
 }
 .stat {
   border: 3px solid var(--ink);

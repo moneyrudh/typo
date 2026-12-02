@@ -26,8 +26,8 @@ export class RisoRenderer {
   private material: ShaderMaterial;
 
   constructor(
-    private readonly width: number,
-    private readonly height: number,
+    private width: number,
+    private height: number,
     pixelRatio: number,
     ghost: number,
   ) {
@@ -90,10 +90,10 @@ export class RisoRenderer {
     return this.renderer.domElement;
   }
 
-  setPixelRatio(r: number) {
-    if (Math.abs(this.renderer.getPixelRatio() - r) < 0.01) return;
-    this.renderer.setPixelRatio(r);
-    this.renderer.setSize(this.width, this.height);
+  setSize(width: number, height: number, pixelRatio: number) {
+    [this.width, this.height] = [width, height];
+    this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.setSize(width, height);
     this.resizeTarget();
   }
 
