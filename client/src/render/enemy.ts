@@ -1,11 +1,10 @@
-import { Group, Vector3, type Object3D } from "three";
+import { Group, type Object3D } from "three";
 import { clamp, lerp, smoothstep } from "../engine/math";
 import type { Session, SlotRun } from "../game/session";
 import type { EnemyKind, Slot } from "../game/types";
-import { HEAD_POINTS, type RigLook } from "./character/looks";
+import type { RigLook } from "./character/looks";
 import { lerpPose, lowestSole, NEUTRAL, type Pose } from "./character/pose";
 import { Rig } from "./character/rig";
-import { Scarf } from "./character/scarf";
 import { makeBat, makeKatana } from "./character/weapons";
 import type { FxCtx } from "./moveFx";
 import type { Palette } from "./palette";
@@ -102,13 +101,9 @@ type BehaveCtx = { fx: FxCtx; once(key: string, fire: () => void): void };
 /** An enemy's choreography: where it is and how it stands, from the clock and its word. */
 type Behaviour = (t: number, slot: Slot, run: SlotRun, ctx: BehaveCtx) => State;
 
-/** Something attached to an enemy that moves on its own, e.g. a headband's tails. */
-type Trail = { scarf: Scarf; at: [number, number, number] };
-
 type EnemyDef = {
   look: RigLook;
   weapon(pal: Palette): Object3D;
-  trails?(pal: Palette): Trail[];
   behave: Behaviour;
 };
 
@@ -238,11 +233,6 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   ninja: {
     look: "ninja",
     weapon: makeKatana,
-    // headband tails
-    trails: (pal) => [
-      { scarf: new Scarf(7, 6, pal.enemies.ninja.scarf, pal.ink), at: [HEAD_POINTS.knot.x, HEAD_POINTS.knot.y, 1.5] },
-      { scarf: new Scarf(6, 5.5, pal.enemies.ninja.scarf, pal.ink, 2.1), at: [HEAD_POINTS.knot.x, HEAD_POINTS.knot.y, -1.5] },
-    ],
     behave: ninja,
   },
   brawler: { look: "brawler", weapon: makeBat, behave: brawler },
@@ -252,8 +242,6 @@ export class Enemy {
   readonly group = new Group();
   private rig: Rig;
   private def: EnemyDef;
-  private trails: Trail[];
-  private anchor = new Vector3();
   private fired = new Set<string>();
   private ctx: BehaveCtx;
 
@@ -266,8 +254,7 @@ export class Enemy {
     this.rig = new Rig(pal, { outfit: pal.enemies[kind], look: this.def.look, facing: -1 });
     this.rig.hold(this.def.weapon(pal));
     this.group.add(this.rig.root);
-    this.trails = this.def.trails?.(pal) ?? [];
-    for (const t of this.trails) this.group.add(t.scarf.group);
+    for (const a of this.rig.attachments) this.group.add(a.group);
     this.ctx = { fx: undefined!, once: (key, fire) => this.once(key, fire) };
   }
 
@@ -285,7 +272,7 @@ export class Enemy {
     const feet = st.lift || st.grounded === false ? 0 : lowestSole(st.pose);
     const y = this.slot.elev + st.pose.y - Math.min(feet, 6) + (st.lift ?? 0);
     this.rig.apply(st.pose, st.x, y, st.z);
-    for (const { scarf, at } of this.trails) scarf.update(this.rig.headPoint(this.anchor, ...at), gameDt);
+    this.rig.updateAttachments(gameDt);
   }
 
   /** Once per key: fire a one-shot effect. */

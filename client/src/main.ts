@@ -6,7 +6,7 @@ import { history, historyStats } from "./game/history";
 import { Session } from "./game/session";
 import type { DailyMap, Slot } from "./game/types";
 import { Keyboard } from "./input/keyboard";
-import { applyPaletteToCss, PALETTES } from "./render/palette";
+import { applyPaletteToCss, HERO_STYLES, PALETTES } from "./render/palette";
 import { Scene } from "./render/scene";
 import { startGrain } from "./ui/grain";
 import { Hud } from "./ui/hud";
@@ -56,6 +56,7 @@ async function main() {
   const loadedOn = todayString();
   const map: DailyMap = generateDailyMap(devDate() ?? loadedOn);
   if (import.meta.env.DEV) devOverrides(map);
+  if (import.meta.env.DEV) devHero(map);
   applyPaletteToCss(PALETTES[map.biome]);
 
   let scale = fitScale();
@@ -405,6 +406,12 @@ async function main() {
 /** Dev only: `?date=YYYY-MM-DD` plays another day (to test streaks and history). */
 function devDate(): string | null {
   return import.meta.env.DEV ? new URLSearchParams(location.search).get("date") : null;
+}
+
+/** Dev only: `?hero=classic|drip` dresses the runner in another style. */
+function devHero(map: DailyMap) {
+  const name = new URLSearchParams(location.search).get("hero");
+  if (name && name in HERO_STYLES) PALETTES[map.biome].hero = HERO_STYLES[name as keyof typeof HERO_STYLES];
 }
 
 /** Dev only: `?skin=N` dresses every obstacle and container in skin N, to review the looks. */
