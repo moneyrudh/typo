@@ -104,6 +104,7 @@ export function resultsHtml({ map, r, kind, stats }: ResultsView): string {
       : "";
   return `
     ${sign}
+    ${pinned("board-typing", `<button class="tag peel" id="typing-btn">how you typed →</button>`)}
     <div class="dock results">
       <div class="stats peel">
         <div class="stat"><b>${Math.round(r.wpm)}</b><span>wpm</span></div>

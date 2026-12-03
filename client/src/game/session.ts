@@ -10,6 +10,7 @@ import {
 } from "../config";
 import { lerp, smoothstep } from "../engine/math";
 import { ACTIONS } from "./actions";
+import { BACKSPACE, pressOk, type KeyLog } from "./typing";
 import type { DailyMap, Rating, Slot, SlotOutcome } from "./types";
 
 export type SlotState = "pending" | "active" | "typed" | "done" | "missed";
@@ -27,6 +28,8 @@ export type SlotRun = {
   crashed: boolean;
   /** Parry slots: how the last letter landed (null until the word is typed). */
   parry: ParryResult | null;
+  /** Every key pressed in the window, and when (see game/typing.ts). */
+  log: KeyLog;
 };
 
 /** A deflect is the last letter pressed just before the blade lands; earlier is a block. */
@@ -63,6 +66,8 @@ export type Results = {
   bestCombo: number;
   outcomes: SlotOutcome[];
   trickyCleared: boolean;
+  /** One keystroke log per word, in order. */
+  logs: KeyLog[];
 };
 
 export type SessionEvents = {
@@ -100,7 +105,7 @@ export class Session {
     readonly map: DailyMap,
     private readonly events: SessionEvents = {},
   ) {
-    this.runs = map.slots.map(() => ({
+    this.runs = map.slots.map((slot) => ({
       state: "pending",
       typed: "",
       keys: 0,
@@ -112,6 +117,7 @@ export class Session {
       rating: null,
       crashed: false,
       parry: null,
+      log: { word: slot.word, keys: "", ms: [] },
     }));
   }
 
@@ -217,8 +223,8 @@ export class Session {
     const r = this.runs[s.index];
     if (r.state !== "active" || r.typed.length >= s.word.length) return;
 
-    const prefixOk = s.word.startsWith(r.typed);
-    const ok = prefixOk && s.word[r.typed.length] === ch;
+    const ok = pressOk(s.word, r.typed, ch);
+    this.logKey(r, ch);
     r.keys++;
     r.firstKeyReal ??= this.realT;
     if (!ok) r.wrongKeys++;
@@ -234,7 +240,13 @@ export class Session {
     const r = this.runs[s.index];
     if (r.state !== "active" || r.typed.length === 0) return;
     r.typed = r.typed.slice(0, -1);
+    this.logKey(r, BACKSPACE);
     this.events.typed?.(s, r);
+  }
+
+  private logKey(r: SlotRun, key: string) {
+    r.log.keys += key;
+    r.log.ms.push(Math.round((this.realT - r.activatedReal) * 1000));
   }
 
   private complete(s: Slot, r: SlotRun) {
@@ -302,6 +314,7 @@ export class Session {
       bestCombo: this.bestCombo,
       outcomes,
       trickyCleared: trickyIdx >= 0 && outcomes[trickyIdx] !== "missed",
+      logs: this.runs.map((r) => r.log),
     };
   }
 }

@@ -2,6 +2,7 @@ import "./style.css";
 import { generateDailyMap, generatePracticeMap, msUntilNextDay, todayString } from "./content/generator";
 import { CONTAINER_SKINS, SKIN_COUNT } from "./content/skins";
 import { history, historyStats } from "./game/history";
+import { BOARD_ORDER, typingReport, type TypingReport } from "./game/typing";
 import { Session } from "./game/session";
 import type { DailyMap, Slot } from "./game/types";
 import { Keyboard } from "./input/keyboard";
@@ -12,13 +13,14 @@ import { startGrain } from "./ui/grain";
 import { Hud } from "./ui/hud";
 import { MOVE_UI } from "./ui/moveUi";
 import { outcomeLabel } from "./ui/ratings";
+import { boardHtml } from "./ui/boards";
 import { bindRunGrid } from "./ui/runGrid";
 import { Drift } from "./ui/drift";
 import { peel } from "./ui/peel";
 import { boardPaint, formatCountdown, howToHtml, menuHtml, modesHtml, resultsHtml, type ResultsView } from "./ui/screens";
 import { shareText } from "./ui/share";
 
-type Mode = "menu" | "modes" | "howto" | "starting" | "playing" | "finishing" | "results";
+type Mode = "menu" | "modes" | "howto" | "starting" | "playing" | "finishing" | "results" | "boards";
 type RunKind = "daily" | "practice";
 
 const frame = document.getElementById("frame")!;
@@ -73,6 +75,8 @@ async function main() {
   let busy = false; // a transition is under way; ignore clicks and keys
   const drift = new Drift(); // dock text riding a camera pan
   let panFrom = 0; // camera x when the pan began
+  let shown: { view: ResultsView; report: TypingReport } | undefined; // the results on screen
+  let boardIndex = 0; // which results board the camera is at, in "boards" mode
 
   /** The daily result so far: saved as soon as the run counts, updated after every word. */
   function saveDaily(complete: boolean) {
@@ -126,20 +130,22 @@ async function main() {
   }
 
   const dailyStats = () => historyStats(history.all(), map.date);
+  /** Today's saved daily, if it's been played (dev `?fresh` pretends it hasn't). */
+  const playedToday = () => (devFresh() ? undefined : history.get(map.date));
 
   /**
    * Start a run. The runner is sitting somewhere (the logo, or the scoreboard for practice
    * after a run): the menu peels away while they stand up, then they jump off and run.
    */
-  async function play(k: RunKind) {
+  async function play(k: RunKind, focus = "") {
     if (busy) return;
     // a tab left open past midnight: load the new day instead of replaying yesterday
     if (k === "daily" && todayString() !== loadedOn) return location.reload();
-    if (k === "daily" && history.get(map.date)) return home();
+    if (k === "daily" && playedToday()) return home();
     busy = true;
-    const fromBoard = mode === "results";
+    const fromBoard = mode === "results" || mode === "boards";
     kind = k;
-    runMap = k === "daily" ? map : generatePracticeMap();
+    runMap = k === "daily" ? map : generatePracticeMap(focus);
     session = createSession();
     // practice from the start keeps today's street and logo; after a run it carries on
     // from the scoreboard
@@ -153,7 +159,11 @@ async function main() {
     overlay.className = "";
     overlay.replaceChildren();
     frame.classList.remove("ui-open");
-    status.textContent = k === "practice" ? "practice — doesn't count" : "get ready…";
+    status.textContent = focus
+      ? `practice — lots of ${[...focus].join(" · ").toUpperCase()}`
+      : k === "practice"
+        ? "practice — doesn't count"
+        : "get ready…";
     scene.run();
     mode = "playing";
     busy = false;
@@ -163,6 +173,7 @@ async function main() {
   async function finish(view: ResultsView) {
     mode = "finishing";
     scene.finish(boardPaint(view));
+    paintBoards(view);
     await wait(1300);
     showResults(view);
   }
@@ -178,11 +189,19 @@ async function main() {
 
   /** Today's result if the daily is done, otherwise the start menu. */
   function home() {
-    const rec = history.get(map.date);
+    const rec = playedToday();
     if (!rec) return showMenu();
     const view: ResultsView = { map, r: rec, kind: "daily", complete: rec.complete, stats: dailyStats() };
     scene.toBoard(boardPaint(view));
+    paintBoards(view);
     showResults(view);
+  }
+
+  /** Work out the typing report for a run and paint it on the results boards. */
+  function paintBoards(view: ResultsView) {
+    const report = typingReport(view.map, view.r, history.all(), map.date);
+    shown = { view, report };
+    scene.paintBillboards(report);
   }
 
   /**
@@ -242,6 +261,8 @@ async function main() {
       for (const p of [el, ...el.querySelectorAll<HTMLElement>(".peel")]) p.classList.remove("peel-in", "peel-out");
       layer.appendChild(el);
     }
+    // the "more ↓" cue belongs to the screen, not the world: it just goes
+    layer.querySelectorAll(".more").forEach((el) => el.remove());
     ghosts.appendChild(layer);
     setTimeout(() => layer.remove(), 2200);
     return layer;
@@ -278,10 +299,11 @@ async function main() {
     );
   }
 
-  function showResults(view: ResultsView) {
-    open(resultsHtml(view), "results");
+  function showResults(view: ResultsView, pan?: -1 | 1) {
+    open(resultsHtml(view), "results", pan);
     bindRunGrid(overlay.querySelector(".run-grid")!, view.map, view.r.outcomes);
     moreCue();
+    overlay.querySelector("#typing-btn")!.addEventListener("click", () => toBoard(0));
 
     if (view.kind === "practice") {
       overlay.querySelector("#back-btn")!.addEventListener("click", () => wipe(() => (idle(), home())));
@@ -314,6 +336,36 @@ async function main() {
     tick();
     countdownTimer = window.setInterval(tick, 1000);
   }
+
+  /** Pan along the street to the i-th results board (-1 = back to the scoreboard). */
+  function toBoard(i: number) {
+    if (!shown || i >= BOARD_ORDER.length) return;
+    const from = mode === "boards" ? boardIndex : -1;
+    if (i === from) return;
+    const pan = i > from ? 1 : -1;
+    const { view } = shown;
+    leave(
+      () => (i < 0 ? showResults(view, pan) : showBoard(i, pan)),
+      pan,
+      () => scene.toBillboard(i < 0 ? null : i),
+    );
+  }
+  function showBoard(i: number, pan: -1 | 1) {
+    boardIndex = i;
+    scene.toBillboard(i);
+    open(boardHtml(i, shown!.report), "boards", pan);
+    overlay.querySelector("#prev-btn")!.addEventListener("click", () => toBoard(i - 1));
+    overlay.querySelector("#next-btn")?.addEventListener("click", () => toBoard(i + 1));
+    overlay.querySelector("#focus-btn")?.addEventListener("click", () => play("practice", shown!.report.weak.join("")));
+  }
+
+  // ← / → walk along the boards
+  window.addEventListener("keydown", (e) => {
+    if (mode !== "results" && mode !== "boards") return;
+    const at = mode === "boards" ? boardIndex : -1;
+    if (e.key === "ArrowRight") toBoard(at + 1);
+    else if (e.key === "ArrowLeft" && at >= 0) toBoard(at - 1);
+  });
 
   /** A "more ↓" cue while the results dock has more below the fold; tap it to scroll down. */
   function moreCue() {
@@ -398,6 +450,14 @@ async function main() {
 /** Dev only: `?date=YYYY-MM-DD` plays another day (to test streaks and history). */
 function devDate(): string | null {
   return import.meta.env.DEV ? new URLSearchParams(location.search).get("date") : null;
+}
+
+/**
+ * Dev only: `?fresh` opens on the start screen even if today's run is done, and lets you play
+ * it again (the new run replaces the saved one). Without it, a played day opens on the results.
+ */
+function devFresh(): boolean {
+  return import.meta.env.DEV && new URLSearchParams(location.search).has("fresh");
 }
 
 /** Dev only: `?hero=classic|drip` dresses the runner in another style. */
