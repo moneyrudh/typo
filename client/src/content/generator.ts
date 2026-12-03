@@ -71,11 +71,12 @@ export function dayNumber(date: string): number {
   return Math.floor(ms / 86_400_000) + 1;
 }
 
-export function generateDailyMap(date: string): DailyMap {
+/** `focus`: letters to favour when picking words (practice); dailies never pass it. */
+export function generateDailyMap(date: string, focus = ""): DailyMap {
   const rng = createRng(`typo:${date}:v${CONTENT_VERSION}`);
   const biome: Biome = "city";
 
-  const plans = planSlots(rng, biome);
+  const plans = planSlots(rng, biome, focus);
   const { slots, stairs, end } = timeSlots(plans);
   const endT = end + RUN_TAIL_GAME;
 
@@ -89,13 +90,13 @@ export function generateDailyMap(date: string): DailyMap {
 
 /**
  * A run that doesn't count: a map seeded from a random day before launch, so it can't
- * spoil any daily (past or future).
+ * spoil any daily (past or future). `focus` letters (the player's weak ones) are favoured.
  */
-export function generatePracticeMap(): DailyMap {
+export function generatePracticeMap(focus = ""): DailyMap {
   const launch = Date.parse(`${LAUNCH_DATE}T00:00:00Z`);
   const daysBack = 1 + Math.floor(Math.random() * 3000);
   const date = new Date(launch - daysBack * 86_400_000).toISOString().slice(0, 10);
-  return { ...generateDailyMap(date), day: 0 };
+  return { ...generateDailyMap(date, focus), day: 0 };
 }
 
 /** Time until the next daily, in ms (dailies roll over at local midnight). */
@@ -104,7 +105,7 @@ export function msUntilNextDay(now = new Date()): number {
   return next.getTime() - now.getTime();
 }
 
-function planSlots(rng: Rng, biome: Biome): Plan[] {
+function planSlots(rng: Rng, biome: Biome, focus: string): Plan[] {
   const chunks = CHUNKS.filter((c) => c.biomes.includes(biome));
   const range = BIOMES[biome].levels;
   const used = new Set<string>();
@@ -131,7 +132,7 @@ function planSlots(rng: Rng, biome: Biome): Plan[] {
         const obstacle = rng.pick(options);
         uses.set(obstacle, (uses.get(obstacle) ?? 0) + 1);
         const action = OBSTACLES[obstacle].actions[0];
-        const word = pickWord(rng, poolFor(action, biome), LENGTH_BY_DIFFICULTY[2], used);
+        const word = pickWord(rng, poolFor(action, biome), LENGTH_BY_DIFFICULTY[2], used, focus);
         plans.push({ obstacle, action, word, tricky: false, lead: 0.3 + rng.next() * 0.2 });
         lastFight = words++;
         prevChunk = undefined;
@@ -172,7 +173,7 @@ function planSlots(rng: Rng, biome: Biome): Plan[] {
       // any move that clears it, so the same obstacles ask for different words
       const action = rng.pick(OBSTACLES[obstacle].actions);
       level += ACTIONS[action].rise;
-      const word = pickWord(rng, poolFor(action, biome), LENGTH_BY_DIFFICULTY[chunk.difficulty], used);
+      const word = pickWord(rng, poolFor(action, biome), LENGTH_BY_DIFFICULTY[chunk.difficulty], used, focus);
       plans.push({ obstacle, action, word, tricky: false, lead: (cs.lead ?? 0) + rng.next() * 0.35 });
       words++;
     }
@@ -252,10 +253,16 @@ function fightWords(rng: Rng, n: number, regular: number): number[] {
 /** Levels an obstacle takes the runner up or down (the same for all of its actions). */
 const riseOf = (kind: ObstacleKind) => ACTIONS[OBSTACLES[kind].actions[0]].rise;
 
-function pickWord(rng: Rng, pool: string[], [min, max]: [number, number], used: Set<string>): string {
+function pickWord(rng: Rng, pool: string[], [min, max]: [number, number], used: Set<string>, focus: string): string {
   let candidates = pool.filter((w) => w.length >= min && w.length <= max && !used.has(w));
   if (candidates.length === 0) candidates = pool.filter((w) => !used.has(w));
   if (candidates.length === 0) candidates = pool;
+  // practice on weak letters: only the words with the most of them (when any have some)
+  if (focus) {
+    const hits = (w: string) => [...w].filter((ch) => focus.includes(ch)).length;
+    const most = Math.max(...candidates.map(hits));
+    if (most > 0) candidates = candidates.filter((w) => hits(w) === most);
+  }
   const word = rng.pick(candidates);
   used.add(word);
   return word;

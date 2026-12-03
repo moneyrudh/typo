@@ -35,6 +35,8 @@ entry, not editing every place that branches on kinds.
 | Enemies (look, weapon, trails, choreography) | `render/enemy.ts` `ENEMIES` | `EnemyKind` |
 | Character looks (neckwear, head) | `render/character/looks.ts` `LOOKS` | `RigLook` |
 | Word pools | `content/words.ts` `CORE`, `TRICKY` | `Action` |
+| Results boards: what each billboard paints | `render/billboards.ts` `BILLBOARDS` | `BoardKind` |
+| Results boards: the dock text under each | `ui/boards.ts` `BOARD_UI` | `BoardKind` |
 | Biomes, palettes, outfits, skins | `content/biomes.ts`, `render/palette.ts`, `content/skins.ts` | `Biome` / kind |
 
 Type registries as `Record<Kind, Def>` so a new kind that's missing an entry is a compile error.

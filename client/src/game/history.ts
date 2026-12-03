@@ -33,6 +33,8 @@ function read(): Store {
       if (s?.v === 1 && s.days) {
         // older saves only tracked the parry hint
         if (s.seenParry) s.seen = [...new Set([...(s.seen ?? []), "parry"])];
+        // runs saved before keystroke logs existed have none
+        for (const d of Object.values(s.days)) d.logs ??= [];
         memory = s;
       }
     }

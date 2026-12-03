@@ -15,6 +15,8 @@ import { lerp, smoothstep } from "../engine/math";
 import { motionAt, type Motion } from "../game/motion";
 import type { Session } from "../game/session";
 import type { DailyMap, Slot } from "../game/types";
+import { BOARD_ORDER, type TypingReport } from "../game/typing";
+import { makeBillboard, type Billboard } from "./billboards";
 import { ACTIONS, OBSTACLES } from "../game/actions";
 import { evaluate, MOVE_ANIMS, runPose } from "./character/anim";
 import { makeKatana } from "./character/weapons";
@@ -34,9 +36,11 @@ import { Effects } from "./effects";
 import { Enemy } from "./enemy";
 import {
   BOARD_SEAT,
+  BOARD_Z,
   DISTRICT_DOORS,
   DISTRICT_X,
   LOGO_CENTER_X,
+  LOGO_LIFT,
   LOGO_SEAT,
   makeBoard,
   makeDistrict,
@@ -68,10 +72,13 @@ const CATCH_BREATH = 1.0; // real seconds hands on knees
 const HOP_UP_DUR = 0.75; // real seconds hopping up onto the scoreboard
 /** Where the run-out stops, past the timeline's end (decelerating from run speed). */
 const STOP_RUN = (RUN_SPEED * SLOW_DUR) / 2;
-const MODES_SIGN_X = -305;
+const MODES_SIGN_X = -322;
 const BOARD_SIGN_DX = 232;
 const WORLD_LEFT = -2500; // the city starts here, left of the modes district (wide screens too)
-const WORLD_TAIL = 1300; // and runs on this far past a course's scoreboard
+const BILLBOARD_DX = 640; // the first results board, from the scoreboard's centre
+const BILLBOARD_GAP = 480; // between results boards
+/** The city runs on this far past a course's scoreboard: past the last results board, wide screens too. */
+const WORLD_TAIL = BILLBOARD_DX + (BOARD_ORDER.length - 1) * BILLBOARD_GAP + 1300;
 
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
@@ -85,7 +92,7 @@ type Stage =
   | { kind: "rise"; since: number } // standing up on the seat, about to jump off
   | { kind: "run" }
   | { kind: "finish"; since: number } // slow down, catch breath, hop up onto the scoreboard
-  | { kind: "board" }; // sitting on the scoreboard: the results
+  | { kind: "board"; billboard?: number }; // sitting on the scoreboard: the results (camera on a results board)
 
 type Seat = { x: number; y: number; z: number };
 
@@ -99,6 +106,8 @@ class Course {
   obstacles: (ObstacleView | null)[] = [];
   enemies: Enemy[] = [];
   board: ReturnType<typeof makeBoard>;
+  /** The results boards down the street, made when first painted. */
+  billboards: Billboard[] = [];
   /** Scoreboard centre, and where the run-out stops in front of it (course space). */
   readonly boardX: number;
   readonly stopX: number;
@@ -147,6 +156,11 @@ class Course {
     return this.origin + this.boardX + WORLD_TAIL;
   }
 
+  /** Centre of the i-th results board (course space). */
+  billboardX(i: number) {
+    return this.boardX + BILLBOARD_DX + i * BILLBOARD_GAP;
+  }
+
   get boardSeat(): Seat {
     return { x: this.boardX + BOARD_SEAT.dx, y: BOARD_SEAT.y, z: BOARD_SEAT.z };
   }
@@ -158,6 +172,7 @@ class Course {
 
   dispose() {
     disposeTree(this.root);
+    for (const b of this.billboards) b.dispose();
     this.world.dispose();
   }
 }
@@ -307,12 +322,13 @@ export class Scene {
     this.anchors.clear();
     const o = (x: number, y: number, z: number) => new Vector3(course.origin + x, y, z);
     if (course.start === LOGO_SEAT) {
-      this.anchors.set("logo", o(LOGO_CENTER_X, 6, 40));
+      this.anchors.set("logo", o(LOGO_CENTER_X, LOGO_LIFT - 14, LOGO_SEAT.z + 73));
       this.anchors.set("modes-sign", o(MODES_SIGN_X, SIGN_PLANK_Y, -50));
       this.anchors.set("district-sign", o(DISTRICT_X + 330, SIGN_PLANK_Y, -50));
       for (const d of DISTRICT_DOORS) this.anchors.set(`door-${d.id}`, o(d.x, 16, -110));
     }
     this.anchors.set("board-sign", o(course.boardX + BOARD_SIGN_DX, SIGN_PLANK_Y, -50));
+    this.anchors.set("board-typing", o(course.boardX + 40, 4, BOARD_Z + 30));
   }
 
   private makeRunner() {
@@ -375,6 +391,25 @@ export class Scene {
     this.snapCamera = true;
   }
 
+  /** Paint the results boards down the street from the scoreboard with this run's report. */
+  paintBillboards(report: TypingReport) {
+    const course = this.course;
+    if (!course.billboards.length) {
+      course.billboards = BOARD_ORDER.map((_, i) => {
+        const b = makeBillboard(this.pal);
+        b.group.position.x = course.billboardX(i);
+        course.root.add(b.group);
+        return b;
+      });
+    }
+    BOARD_ORDER.forEach((kind, i) => course.billboards[i].paint(kind, report));
+  }
+
+  /** Pan to the i-th results board, or back to the scoreboard (null). The runner stays seated. */
+  toBillboard(i: number | null) {
+    this.stage = { kind: "board", billboard: i ?? undefined };
+  }
+
   /** Where the camera is looking (world x), without shake. */
   get cameraX() {
     return this.camX;
@@ -388,6 +423,7 @@ export class Scene {
   /** What the camera centres on around the run: the logo, the modes district, the scoreboard. */
   private stageCenter(stage: Stage, course: Course): number {
     if (stage.kind === "modes") return DISTRICT_X;
+    if (stage.kind === "board" && stage.billboard !== undefined) return course.billboardX(stage.billboard);
     if (stage.kind === "finish" || stage.kind === "board") return course.boardX + 40;
     return LOGO_CENTER_X;
   }

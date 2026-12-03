@@ -27,10 +27,14 @@ const STROKE = 26;
 const GAP = 10;
 const DEPTH = 30;
 const LOGO_SCALE = 0.85;
+/** The logo hovers this high over the road, like a title standing in the street. */
+export const LOGO_LIFT = 20;
+/** How far forward the logo stands (the road runs at z = 0; the sidewalk starts at -80). */
+const LOGO_Z = 25;
 /** The runner sits on top of the "o", which is centred on x = 0. */
-export const LOGO_SEAT = { x: 0, y: (BASE + XH + 3) * LOGO_SCALE, z: -33 };
+export const LOGO_SEAT = { x: 0, y: LOGO_LIFT + (BASE + XH + 3) * LOGO_SCALE, z: LOGO_Z };
 /** Where the camera centres for the start menu: the logo, the runner and the modes sign. */
-export const LOGO_CENTER_X = -130;
+export const LOGO_CENTER_X = -145;
 
 const rect = (x0: number, y0: number, x1: number, y1: number) => {
   const s = new Shape();
@@ -98,6 +102,7 @@ export function makeLogo(pal: Palette): Group {
     x += LETTERS[ch].w + GAP;
   });
   g.scale.set(LOGO_SCALE, LOGO_SCALE, 1);
+  g.position.y = LOGO_LIFT;
   return g;
 }
 

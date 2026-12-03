@@ -7,6 +7,8 @@
 // `shift` is how far the map has scrolled on screen since the pan began (px; the game view
 // shows about one world unit per pixel). Lines leaving follow `shift`; lines arriving start
 // one whole pan away and follow `shift - total`, so they land in place as the pan ends.
+// On a wide screen a pan can be shorter than the screen, so lines also fade over the far
+// half of their trip: leaving ones are gone by the end, arriving ones fade in as they come.
 
 type Line = { el: HTMLElement; x: number; v: number; k: number; c: number; base: number };
 
@@ -38,6 +40,7 @@ export class Drift {
       const base = arriving ? -this.total : 0;
       this.lines.push({ el, x: base, v: 0, k, c: 2 * DAMPING * Math.sqrt(k), base });
       el.style.transform = `translateX(${base}px)`;
+      if (arriving) el.style.opacity = "0";
     });
   }
 
@@ -59,10 +62,12 @@ export class Drift {
       }
       const skew = Math.max(-14, Math.min(14, -l.v * 0.006));
       l.el.style.transform = `translateX(${l.x.toFixed(1)}px) skewX(${skew.toFixed(2)}deg)`;
+      const away = Math.abs(l.x) / Math.max(1, Math.abs(this.total)); // 0 at home, 1 a whole pan off
+      l.el.style.opacity = String(Math.max(0, Math.min(1, 2 - 2 * away)));
       const settled = Math.abs(shift + l.base - l.x) < 0.5 && Math.abs(l.v) < 2;
       const panDone = Math.abs(shift - this.total) < 0.5;
       if (settled && panDone) {
-        l.el.style.transform = "";
+        l.el.style.transform = l.el.style.opacity = "";
         continue;
       }
       keep.push(l);
@@ -72,7 +77,7 @@ export class Drift {
 
   /** Drop everything (e.g. another screen took over). */
   clear() {
-    for (const l of this.lines) l.el.style.transform = "";
+    for (const l of this.lines) l.el.style.transform = l.el.style.opacity = "";
     this.lines = [];
   }
 }

@@ -22,9 +22,9 @@ npm run build      # typecheck + production build
 |---|---|
 | `config.ts` | Tunables: frame units, run speed, timing windows, scoring. Numbers go here, not inline. |
 | `layout.ts` | The frame's logical size for this screen (`view`), `fit()`, where the runner sits. |
-| `game/` | Pure game logic, no three.js: `types`, `actions` (ACTIONS/OBSTACLES registries), `session` (the run clock, typing, slow-mo, ratings), `motion` (where the runner is at time t), `terrain`, `history` (localStorage `typo:history`). |
+| `game/` | Pure game logic, no three.js: `types`, `actions` (ACTIONS/OBSTACLES registries), `session` (the run clock, typing, slow-mo, ratings), `motion` (where the runner is at time t), `terrain`, `history` (localStorage `typo:history`), `typing` (keystroke logs and what they say: speeds, trouble letters, the boards' report). |
 | `content/` | The seeded generator (`generator.ts`), chunks, biomes, word pools (`words.ts`), skins. |
-| `render/` | three.js: `scene.ts` (courses, stages, camera), `world.ts` (city), `landmarks.ts` (logo, board, signs, doors), `obstacles.ts`, `enemy.ts`, `effects.ts`, `moveFx.ts`, `riso.ts` (the print-look post pass), `palette.ts`, `character/` (rig, poses, move animations, looks, weapons). |
+| `render/` | three.js: `scene.ts` (courses, stages, camera), `world.ts` (city), `landmarks.ts` (logo, board, signs, doors), `obstacles.ts`, `enemy.ts`, `effects.ts`, `moveFx.ts`, `billboards.ts` (results boards), `riso.ts` (the print-look post pass), `palette.ts`, `character/` (rig, poses, move animations, looks, weapons). |
 | `ui/` | DOM: HUD, screens (HTML strings), peel/drift animations, ratings, share text. |
 | `main.ts` | Wiring: modes, transitions between screens, the frame loop. |
 
@@ -71,6 +71,9 @@ enemy should be one entry per registry plus its content, and a missing entry a c
   labels pin to world anchors via `anchorOnScreen`. Camera pans carry dock text with `Drift`;
   screens enter/leave with `peel`. Courses chain: practice `append`s a course after the board,
   and the passed one is dropped and disposed.
+- **Keystroke logs.** Every word's window records `{ word, keys, ms }` (`<` = backspace) and
+  it's saved with each daily. Right/wrong is never stored: `game/typing.ts` replays a log with
+  the same `pressOk` the session judges by. Keep logs compact; localStorage is small.
 - **Riso look.** `riso.ts` prints a pink ghost next to near-black ink. Colours that should read
   as dark but not "inked" (caps, eyes) must be a bit lighter than `ink` or they ghost and look
   see-through.
@@ -80,7 +83,8 @@ enemy should be one entry per registry plus its content, and a missing entry a c
 ## Checking your work
 
 Typecheck isn't enough for a game: look at it.
-- Dev URL params (dev builds only): `?date=YYYY-MM-DD`, `?hero=classic|drip`, `?skin=…`, plus
+- Dev URL params (dev builds only): `?date=YYYY-MM-DD`, `?fresh` (start screen even when today
+  is played; replaying overwrites it), `?hero=classic|drip`, `?skin=…`, plus
   the map overrides in `devOverrides` in `main.ts`. `window.__typo` exposes the map, the
   session and the scene in dev, for driving runs from a script.
 - Screenshots: headless Chrome via `puppeteer-core` with
