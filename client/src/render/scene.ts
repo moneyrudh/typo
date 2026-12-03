@@ -72,7 +72,7 @@ const CATCH_BREATH = 1.0; // real seconds hands on knees
 const HOP_UP_DUR = 0.75; // real seconds hopping up onto the scoreboard
 /** Where the run-out stops, past the timeline's end (decelerating from run speed). */
 const STOP_RUN = (RUN_SPEED * SLOW_DUR) / 2;
-const MODES_SIGN_X = -322;
+const MODES_SIGN_X = -315;
 const BOARD_SIGN_DX = 232;
 const WORLD_LEFT = -2500; // the city starts here, left of the modes district (wide screens too)
 const BILLBOARD_DX = 640; // the first results board, from the scoreboard's centre
