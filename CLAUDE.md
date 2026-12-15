@@ -24,7 +24,7 @@ npm run build      # typecheck + production build
 | `layout.ts` | The frame's logical size for this screen (`view`), `fit()`, where the runner sits. |
 | `game/` | Pure game logic, no three.js: `types`, `actions` (ACTIONS/OBSTACLES registries), `session` (the run clock, typing, slow-mo, ratings), `motion` (where the runner is at time t), `terrain`, `history` (localStorage `typo:history`), `typing` (keystroke logs and what they say: speeds, trouble letters, the boards' report). |
 | `content/` | The seeded generator (`generator.ts`), chunks, biomes, word pools (`words.ts`), skins. |
-| `render/` | three.js: `scene.ts` (courses, stages, camera), `world.ts` (city), `landmarks.ts` (logo, board, signs, doors), `obstacles.ts`, `enemy.ts`, `effects.ts`, `moveFx.ts`, `billboards.ts` (results boards), `riso.ts` (the print-look post pass), `palette.ts`, `character/` (rig, poses, move animations, looks, weapons). |
+| `render/` | three.js: `scene.ts` (courses, stages, camera), `world.ts` (the `City`: one per day, built in seeded chunks), `landmarks.ts` (logo, board, signs, doors), `obstacles.ts`, `enemy.ts`, `effects.ts`, `moveFx.ts`, `billboards.ts` (results boards), `riso.ts` (the print-look post pass), `palette.ts`, `character/` (rig, poses, move animations, looks, weapons). |
 | `ui/` | DOM: HUD, screens (HTML strings), peel/drift animations, ratings, share text. |
 | `main.ts` | Wiring: modes, transitions between screens, the frame loop. |
 
@@ -70,7 +70,15 @@ enemy should be one entry per registry plus its content, and a missing entry a c
 - **World as UI.** Stages (`logo / modes / rise / run / finish / board`) are in `scene.ts`; DOM
   labels pin to world anchors via `anchorOnScreen`. Camera pans carry dock text with `Drift`;
   screens enter/leave with `peel`. Courses chain: practice `append`s a course after the board,
-  and the passed one is dropped and disposed.
+  and the passed one is dropped and disposed. The city is separate from courses: one `City`
+  per day, so starting a run or practice only lays a course into it and never rebuilds the
+  street on screen; chunks behind the camera are freed.
+- **Signs read on their own.** Sign lettering is painted on the plank (`makeSignpost(pal,
+  label)`); the DOM `.sign` button over it is transparent and only adds the click. Text that
+  belongs to a place in the world (the results boards' columns) is pinned to it, so a wide
+  screen showing several places shows all their text.
+- `#frame` is `overflow: clip`, not `hidden`: focusing an element near the edge would
+  otherwise scroll the whole frame sideways.
 - **Keystroke logs.** Every word's window records `{ word, keys, ms }` (`<` = backspace) and
   it's saved with each daily. Right/wrong is never stored: `game/typing.ts` replays a log with
   the same `pressOk` the session judges by. Keep logs compact; localStorage is small.

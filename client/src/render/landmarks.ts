@@ -6,6 +6,7 @@ import {
   Group,
   Mesh,
   Path,
+  PlaneGeometry,
   Shape,
   SRGBColorSpace,
 } from "three";
@@ -173,9 +174,13 @@ export function makeBoard(pal: Palette): { group: Group; paint(p: BoardPaint): v
 
 // ---------- signposts and the modes district ----------
 
-/** A street sign on a post; the DOM label sits on the plank (see SIGN_PLANK_Y). */
+/**
+ * A street sign on a post with `label` painted on its plank, so it reads from anywhere. When
+ * its screen is open, a DOM button sits over the plank (see SIGN_PLANK_Y) to make it clickable.
+ */
 export const SIGN_PLANK_Y = 108;
-export function makeSignpost(pal: Palette, width = 96, z = -60): Group {
+const SIGN_PX = 4; // canvas px per world unit for a sign's lettering
+export function makeSignpost(pal: Palette, label: string, width = 96, z = -60): Group {
   const g = new Group();
   const post = inked(new CylinderGeometry(3.2, 3.2, SIGN_PLANK_Y + 14, 8), toon(pal.metalDark), 1.4, pal.ink);
   post.position.set(0, (SIGN_PLANK_Y + 14) / 2, z);
@@ -183,6 +188,22 @@ export function makeSignpost(pal: Palette, width = 96, z = -60): Group {
   const plank = inked(new RoundedBoxGeometry(width, 36, 6, 2, 3), toon(pal.paper), 2, pal.ink);
   plank.position.set(0, SIGN_PLANK_Y, z + 4);
   g.add(plank);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width * SIGN_PX;
+  canvas.height = 36 * SIGN_PX;
+  const c = canvas.getContext("2d")!;
+  c.font = `${19 * SIGN_PX}px 'Lilita One', 'Arial Black', sans-serif`;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillStyle = css(pal.ink);
+  c.fillText(label, canvas.width / 2, canvas.height / 2 + SIGN_PX);
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.userData.owned = true; // freed with the sign (see disposeTree in scene.ts)
+  const lettering = new Mesh(new PlaneGeometry(width, 36), toon(0xffffff, tex, { transparent: true }));
+  lettering.position.set(0, SIGN_PLANK_Y, z + 7.2);
+  g.add(lettering);
   return g;
 }
 

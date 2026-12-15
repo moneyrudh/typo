@@ -13,7 +13,7 @@ import type { Palette } from "./palette";
 const BILLBOARD_W = 380;
 const BILLBOARD_H = 236;
 const BILLBOARD_BOTTOM = 70;
-const BILLBOARD_Z = -100; // in front of the sidewalk props, behind any rooftops
+export const BILLBOARD_Z = -100; // in front of the sidewalk props, behind any rooftops
 
 const CANVAS_W = 1024;
 const CANVAS_H = Math.round((CANVAS_W * BILLBOARD_H) / BILLBOARD_W);
