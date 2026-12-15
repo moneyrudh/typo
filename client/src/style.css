@@ -51,7 +51,9 @@ body {
   transform-origin: 0 0;
   transform: scale(var(--scale, 1));
   background: var(--paper);
-  overflow: hidden;
+  /* clip, not hidden: a hidden overflow can still be scrolled (focusing a sign at the edge
+     slid the whole frame sideways); clip can't */
+  overflow: clip;
   /* wide frames lay some screens out differently (see @container below) */
   container-type: inline-size;
 }
@@ -492,10 +494,12 @@ button.tag:hover {
   font-family: var(--display);
   font-size: 19px;
   letter-spacing: 0.5px;
-  color: var(--ink);
+  /* the lettering is painted on the plank in the world; this only shows on hover */
+  color: transparent;
   cursor: pointer;
 }
-.sign:hover {
+.sign:hover,
+.sign:focus-visible {
   color: var(--spot-b);
 }
 
@@ -798,11 +802,41 @@ button.tag:hover {
 .board-nav .link:last-child {
   justify-self: end;
 }
+/* along the results boards: just the way back and on, at the bottom of the dock */
 .dock.boards {
-  gap: 10px;
+  justify-content: flex-end;
 }
-.dock.boards .how {
+/* the text above belongs to the boards layer underneath: let clicks through to it */
+#overlay .dock.boards {
+  pointer-events: none;
+}
+#overlay .dock.boards button {
+  pointer-events: auto;
+}
+/* each board's text, pinned under its billboard (main.ts sets left) */
+#boards {
+  display: none;
+  pointer-events: none;
+}
+#frame.ui-open.boards-on #boards {
+  display: block;
+}
+.anchor.board-col {
+  top: calc(var(--game-h) + 18px);
+  transform: translateX(-50%);
+  width: 330px;
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.board-col .how {
   margin: 0;
+}
+.board-col button {
+  pointer-events: auto;
 }
 .dots {
   display: flex;

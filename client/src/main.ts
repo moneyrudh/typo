@@ -13,7 +13,7 @@ import { startGrain } from "./ui/grain";
 import { Hud } from "./ui/hud";
 import { MOVE_UI } from "./ui/moveUi";
 import { outcomeLabel } from "./ui/ratings";
-import { boardHtml } from "./ui/boards";
+import { boardColumnsHtml, boardNavHtml } from "./ui/boards";
 import { bindRunGrid } from "./ui/runGrid";
 import { Drift } from "./ui/drift";
 import { peel } from "./ui/peel";
@@ -26,6 +26,7 @@ type RunKind = "daily" | "practice";
 const frame = document.getElementById("frame")!;
 const overlay = document.getElementById("overlay")!;
 const status = document.getElementById("panel-status")!;
+const boardsLayer = document.getElementById("boards")!;
 
 /** Fit the frame to the screen and hand its size to the CSS. */
 function layout() {
@@ -155,10 +156,10 @@ async function main() {
     mode = "starting";
     window.clearInterval(countdownTimer);
     scene.rise();
-    await Promise.all([peel(overlay, "out"), wait(450)]);
+    await Promise.all([peel(overlay, "out"), peel(boardsLayer, "out"), wait(450)]);
     overlay.className = "";
     overlay.replaceChildren();
-    frame.classList.remove("ui-open");
+    frame.classList.remove("ui-open", "boards-on");
     status.textContent = focus
       ? `practice — lots of ${[...focus].join(" · ").toUpperCase()}`
       : k === "practice"
@@ -202,6 +203,8 @@ async function main() {
     const report = typingReport(view.map, view.r, history.all(), map.date);
     shown = { view, report };
     scene.paintBillboards(report);
+    boardsLayer.innerHTML = boardColumnsHtml(report);
+    boardsLayer.querySelector("#focus-btn")?.addEventListener("click", () => play("practice", report.weak.join("")));
   }
 
   /**
@@ -215,6 +218,8 @@ async function main() {
     overlay.innerHTML = html;
     overlay.className = "open";
     frame.classList.add("ui-open");
+    // the results boards' text shows while you're at the scoreboard or along the boards
+    frame.classList.toggle("boards-on", m === "results" || m === "boards");
     status.textContent = "";
     placeAnchors();
     if (pan) drift.carry(dockLines(overlay), true);
@@ -233,7 +238,6 @@ async function main() {
       // the new screen comes straight in; the old one rides the pan off on its own layer
       const from = scene.cameraX;
       startPan?.();
-      drift.clear();
       drift.begin(from - scene.cameraGoalX);
       panFrom = from;
       drift.carry(dockLines(retire()), false);
@@ -337,11 +341,20 @@ async function main() {
     countdownTimer = window.setInterval(tick, 1000);
   }
 
-  /** Pan along the street to the i-th results board (-1 = back to the scoreboard). */
+  /**
+   * Pan along the street to the i-th results board (-1 = back to the scoreboard). The
+   * boards' text is pinned under them, so between boards only the camera moves.
+   */
   function toBoard(i: number) {
-    if (!shown || i >= BOARD_ORDER.length) return;
+    if (!shown || i < -1 || i >= BOARD_ORDER.length) return;
     const from = mode === "boards" ? boardIndex : -1;
     if (i === from) return;
+    if (from >= 0 && i >= 0) {
+      boardIndex = i;
+      scene.toBillboard(i);
+      boardNav();
+      return;
+    }
     const pan = i > from ? 1 : -1;
     const { view } = shown;
     leave(
@@ -350,13 +363,20 @@ async function main() {
       () => scene.toBillboard(i < 0 ? null : i),
     );
   }
+
   function showBoard(i: number, pan: -1 | 1) {
     boardIndex = i;
     scene.toBillboard(i);
-    open(boardHtml(i, shown!.report), "boards", pan);
-    overlay.querySelector("#prev-btn")!.addEventListener("click", () => toBoard(i - 1));
-    overlay.querySelector("#next-btn")?.addEventListener("click", () => toBoard(i + 1));
-    overlay.querySelector("#focus-btn")?.addEventListener("click", () => play("practice", shown!.report.weak.join("")));
+    open(boardNavHtml(), "boards", pan);
+    overlay.querySelector("#prev-btn")!.addEventListener("click", () => toBoard(boardIndex - 1));
+    overlay.querySelector("#next-btn")!.addEventListener("click", () => toBoard(boardIndex + 1));
+    boardNav();
+  }
+
+  /** Light the current board's dot; no "next" past the last board. */
+  function boardNav() {
+    overlay.querySelectorAll(".dots i").forEach((d, j) => d.classList.toggle("on", j === boardIndex));
+    overlay.querySelector<HTMLElement>("#next-btn")!.style.visibility = boardIndex < BOARD_ORDER.length - 1 ? "" : "hidden";
   }
 
   // ← / → walk along the boards
@@ -399,12 +419,14 @@ async function main() {
 
   /** Move every pinned label (and any still leaving) to where its place is on screen. */
   function placeAnchors() {
-    for (const el of frame.querySelectorAll<HTMLElement>("#overlay .anchor, #ghosts .anchor")) {
-      const at = scene.anchorOnScreen(el.dataset.anchor!);
+    for (const el of frame.querySelectorAll<HTMLElement>("#overlay .anchor, #ghosts .anchor, #boards .anchor")) {
+      // pinned in x only (a column in the dock under its billboard): keep it until well off screen
+      const xOnly = el.dataset.pin === "x";
+      const at = scene.anchorOnScreen(el.dataset.anchor!, xOnly ? 400 : 40);
       el.style.visibility = at ? "" : "hidden";
       if (at) {
         el.style.left = `${at.x.toFixed(1)}px`;
-        el.style.top = `${at.y.toFixed(1)}px`;
+        if (!xOnly) el.style.top = `${at.y.toFixed(1)}px`;
       }
     }
   }

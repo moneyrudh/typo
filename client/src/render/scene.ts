@@ -8,6 +8,7 @@ import {
   Scene as ThreeScene,
   Vector3,
   type Object3D,
+  type Texture,
 } from "three";
 import { GAME_H, RUN_SPEED } from "../config";
 import { runnerScreenX, view } from "../layout";
@@ -16,7 +17,7 @@ import { motionAt, type Motion } from "../game/motion";
 import type { Session } from "../game/session";
 import type { DailyMap, Slot } from "../game/types";
 import { BOARD_ORDER, type TypingReport } from "../game/typing";
-import { makeBillboard, type Billboard } from "./billboards";
+import { BILLBOARD_Z, makeBillboard, type Billboard } from "./billboards";
 import { ACTIONS, OBSTACLES } from "../game/actions";
 import { evaluate, MOVE_ANIMS, runPose } from "./character/anim";
 import { makeKatana } from "./character/weapons";
@@ -55,7 +56,7 @@ import { makeObstacle, makePlatform, makeStairs, type ObstacleView } from "./obs
 import { SkinBook } from "./skins";
 import { PALETTES, type Palette } from "./palette";
 import { RisoRenderer } from "./riso";
-import { makeSky, World } from "./world";
+import { City, makeSky } from "./world";
 
 export type { BoardPaint } from "./landmarks";
 
@@ -111,7 +112,6 @@ class Course {
   /** Scoreboard centre, and where the run-out stops in front of it (course space). */
   readonly boardX: number;
   readonly stopX: number;
-  world!: World;
 
   constructor(
     readonly map: DailyMap,
@@ -147,7 +147,8 @@ class Course {
     this.board.group.position.x = this.boardX;
     this.root.add(this.board.group);
     // wide enough for "practice →"
-    const sign = makeSignpost(pal, 138);
+    // practice runs start from here; after a practice run it's another one
+    const sign = makeSignpost(pal, map.day === 0 ? "again →" : "practice →", 138);
     sign.position.x = this.boardX + BOARD_SIGN_DX;
     this.root.add(sign);
   }
@@ -173,7 +174,6 @@ class Course {
   dispose() {
     disposeTree(this.root);
     for (const b of this.billboards) b.dispose();
-    this.world.dispose();
   }
 }
 
@@ -185,6 +185,7 @@ export class Scene {
   private tex!: Textures;
   private skins!: SkinBook;
   private courses: Course[] = [];
+  private city?: City;
   private rig!: Rig;
   private anchor = new Vector3();
   private effects!: Effects;
@@ -284,11 +285,17 @@ export class Scene {
     this.makeRunner();
 
     const course = new Course(map, 0, LOGO_SEAT, pal, tex, skins);
-    course.world = new World(pal, tex, worldSeed, WORLD_LEFT, course.end);
+    // the street stays as it is when only the course changes (practice from the menu)
+    if (this.city?.seed !== worldSeed || !this.city.whole) {
+      this.city?.dispose();
+      this.city = new City(pal, tex, worldSeed, WORLD_LEFT);
+      this.three.add(this.city.group);
+    }
+    this.city.extendTo(course.end);
     course.root.add(makeLogo(pal), makeDistrict(pal));
-    const modes = makeSignpost(pal);
+    const modes = makeSignpost(pal, "← modes");
     modes.position.x = MODES_SIGN_X;
-    const back = makeSignpost(pal);
+    const back = makeSignpost(pal, "daily →");
     back.position.x = DISTRICT_X + 330;
     course.root.add(modes, back);
     this.addCourse(course);
@@ -301,7 +308,7 @@ export class Scene {
     const from = this.course;
     const seat = from.boardSeat;
     const course = new Course(map, from.origin + seat.x, { x: 0, y: seat.y, z: seat.z }, this.pal, this.tex, this.skins);
-    course.world = new World(this.pal, this.tex, map.date, from.end, course.end, from.world.ends);
+    this.city!.extendTo(course.end);
     // keep the course we're leaving (it's still on screen); drop any older ones
     while (this.courses.length > 1) this.courses.shift()!.dispose();
     this.addCourse(course);
@@ -309,7 +316,7 @@ export class Scene {
   }
 
   private addCourse(course: Course) {
-    this.three.add(course.world.group, course.root);
+    this.three.add(course.root);
     this.courses.push(course);
     course.root.add(this.effects.group);
     this.effects.reset();
@@ -329,6 +336,8 @@ export class Scene {
     }
     this.anchors.set("board-sign", o(course.boardX + BOARD_SIGN_DX, SIGN_PLANK_Y, -50));
     this.anchors.set("board-typing", o(course.boardX + 40, 4, BOARD_Z + 30));
+    // the results boards' text sits under each one (only its x is used)
+    BOARD_ORDER.forEach((_, i) => this.anchors.set(`billboard-${i}`, o(course.billboardX(i), 0, BILLBOARD_Z)));
   }
 
   private makeRunner() {
@@ -428,25 +437,29 @@ export class Scene {
     return LOGO_CENTER_X;
   }
 
-  /** Where a named place in the world is on screen (game-view pixels), or null if off it. */
-  anchorOnScreen(name: string): { x: number; y: number } | null {
+  /**
+   * Where a named place in the world is on screen (game-view pixels), or null if it's more
+   * than `margin` px off it.
+   */
+  anchorOnScreen(name: string, margin = 40): { x: number; y: number } | null {
     const at = this.anchors.get(name);
     if (!at) return null;
     const v = this.projected.copy(at).project(this.camera);
     const x = ((v.x + 1) / 2) * view.w;
     const y = ((1 - v.y) / 2) * view.gameH;
-    if (v.z > 1 || x < -40 || x > view.w + 40 || y < -40 || y > view.gameH + 40) return null;
+    if (v.z > 1 || x < -margin || x > view.w + margin || y < -margin || y > view.gameH + margin) return null;
     return { x, y };
   }
 
   /**
-   * Free the course we came from once it's well out of sight behind the camera (its city
-   * reaches a long way right in the far layers, so this waits until they're gone too).
+   * Free what's well out of sight behind the camera: the city's old chunks, and the course
+   * we came from.
    */
   private dropPassed(camX: number) {
+    this.city?.dropBefore(camX);
     if (this.courses.length < 2) return;
     const prev = this.courses[0];
-    if (camX > prev.world.ends.sky + 1200) this.courses.shift()!.dispose();
+    if (camX > prev.end + 1200) this.courses.shift()!.dispose();
   }
 
   // ---------- events from the session ----------
@@ -704,6 +717,11 @@ function disposeTree(root: Object3D) {
   root.traverse((o) => {
     if (!(o instanceof Mesh)) return;
     o.geometry.dispose();
-    for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      // textures made for one object (a sign's lettering) go with it; shared ones stay
+      const map = (m as { map?: Texture | null }).map;
+      if (map?.userData.owned) map.dispose();
+      m.dispose();
+    }
   });
 }

@@ -22,20 +22,79 @@ import type { Palette } from "./palette";
 // The city set: a road for the runner (z = 0), a raised sidewalk with props, a row of 3D
 // buildings, a hazier back row, and flat paper-cut skyline layers far behind — 3D layered
 // over 2D. Everything is static; the perspective camera gives the parallax.
+//
+// One City per day: built in fixed chunks along x, each from its own seed, so the street
+// looks the same however long the courses laid into it are. A new course (practice) only
+// extends the city; it never rebuilds what's on screen.
 
 export const SIDEWALK_Z = -80; // front edge of the sidewalk
 const BUILDING_Z = -230; // front face of the near building row
 const FAR_Z = -760;
 
 /** Where each layer of a stretch of city ends, so the next stretch can carry on from there. */
-export type WorldEnds = { near: number; far: number; sky: number };
+type WorldEnds = { near: number; far: number; sky: number };
 
-export class World {
+const CHUNK = 2400; // world units of street per chunk
+const DROP_BEHIND = 3000; // a chunk is freed once its skyline ends this far behind the camera
+
+/** The whole street for one seed, built chunk by chunk as courses need it. */
+export class City {
   readonly group = new Group();
-  readonly ends: WorldEnds;
+  private chunks: Stretch[] = [];
+  private next = 0; // index of the next chunk to build
+  private dropped = false; // some chunks at the left end have been freed
   private facades: CanvasTexture[];
 
-  /** Free the stretch: its meshes, and the facade textures it painted for itself. */
+  constructor(
+    private readonly pal: Palette,
+    private readonly tex: Textures,
+    readonly seed: string,
+    /** Where the street starts (left of everything there is to see). */
+    readonly left: number,
+  ) {
+    const rng = createRng(`${seed}:facades`);
+    this.facades = pal.buildings.map((c) => facadeTexture(pal, c, 4, 4, rng.next));
+  }
+
+  /** Whether the city still starts at its left end (nothing has been freed). */
+  get whole() {
+    return !this.dropped;
+  }
+
+  /** Build chunks until the street reaches past `x`. */
+  extendTo(x: number) {
+    while (this.left + this.next * CHUNK < x) {
+      const x0 = this.left + this.next * CHUNK;
+      const last = this.chunks[this.chunks.length - 1];
+      const chunk = new Stretch(this.pal, this.tex, this.facades, `${this.seed}:world:${this.next}`, x0, x0 + CHUNK, last?.ends);
+      this.chunks.push(chunk);
+      this.group.add(chunk.group);
+      this.next++;
+    }
+  }
+
+  /** Free the chunks that are well out of sight behind `camX`. */
+  dropBefore(camX: number) {
+    while (this.chunks.length > 1 && camX > this.chunks[0].ends.sky + DROP_BEHIND) {
+      this.chunks.shift()!.dispose();
+      this.dropped = true;
+    }
+  }
+
+  dispose() {
+    for (const c of this.chunks) c.dispose();
+    this.chunks = [];
+    for (const f of this.facades) f.dispose();
+    this.group.removeFromParent();
+  }
+}
+
+/** One chunk of city over [xMin, xMax]; `from` continues the layers of the chunk before. */
+class Stretch {
+  readonly group = new Group();
+  readonly ends: WorldEnds;
+
+  /** Free the chunk's meshes (and its copies of the shared facade textures). */
   dispose() {
     this.group.parent?.remove(this.group);
     this.group.traverse((o) => {
@@ -46,20 +105,18 @@ export class World {
         m.dispose();
       }
     });
-    for (const f of this.facades) f.dispose();
   }
 
-  /** A stretch of city over [xMin, xMax]; `from` continues the layers of the stretch before. */
   constructor(
     private readonly pal: Palette,
     private readonly tex: Textures,
+    private readonly facades: CanvasTexture[],
     seed: string,
     xMin: number,
     xMax: number,
     from?: WorldEnds,
   ) {
-    const rng = createRng(`${seed}:world`);
-    this.facades = pal.buildings.map((c) => facadeTexture(pal, c, 4, 4, rng.next));
+    const rng = createRng(seed);
     this.road(xMin, xMax);
     this.sidewalk(xMin, xMax, rng);
     const near = this.buildings(from?.near ?? xMin, xMax, rng, BUILDING_Z, 1);

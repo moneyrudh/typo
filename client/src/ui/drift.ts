@@ -9,20 +9,46 @@
 // one whole pan away and follow `shift - total`, so they land in place as the pan ends.
 // On a wide screen a pan can be shorter than the screen, so lines also fade over the far
 // half of their trip: leaving ones are gone by the end, arriving ones fade in as they come.
+//
+// A new pan can start before the last one is over (arrow keys pressed quickly): every line
+// still moving keeps its place and speed and, from then on, simply rides the map away.
 
-type Line = { el: HTMLElement; x: number; v: number; k: number; c: number; base: number };
+type Line = {
+  el: HTMLElement;
+  x: number;
+  v: number;
+  k: number;
+  c: number;
+  /** Where the line is headed, relative to `shift`. */
+  base: number;
+  arriving: boolean;
+  /** Leaving lines: where they set off from, and how opaque they were then. */
+  x0: number;
+  o0: number;
+};
 
 const STIFF = 320; // spring stiffness of the bottom line
 const FALLOFF = 0.72; // each line up is this much softer
 const DAMPING = 0.62; // damping ratio: < 1 overshoots a little
 
+const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
+
 export class Drift {
   private lines: Line[] = [];
   private total = 0;
+  private shift = 0;
 
   /** Start a pan of `total` px (positive = the scenery scrolls right on screen). */
   begin(total: number) {
+    // lines still under way from the last pan ride the map from where they are now
+    for (const l of this.lines) {
+      l.o0 = this.opacity(l);
+      l.base += this.shift;
+      l.x0 = l.x;
+      l.arriving = false;
+    }
     this.total = total;
+    this.shift = 0;
   }
 
   /** Ride these lines along: leaving (they follow the map off screen) or arriving. */
@@ -33,12 +59,13 @@ export class Drift {
       return;
     }
     const order = els
+      .filter((el) => !this.lines.some((l) => l.el === el))
       .map((el) => ({ el, bottom: el.getBoundingClientRect().bottom }))
       .sort((a, b) => b.bottom - a.bottom);
     order.forEach(({ el }, i) => {
       const k = STIFF * FALLOFF ** i;
       const base = arriving ? -this.total : 0;
-      this.lines.push({ el, x: base, v: 0, k, c: 2 * DAMPING * Math.sqrt(k), base });
+      this.lines.push({ el, x: base, v: 0, k, c: 2 * DAMPING * Math.sqrt(k), base, arriving, x0: base, o0: 1 });
       el.style.transform = `translateX(${base}px)`;
       if (arriving) el.style.opacity = "0";
     });
@@ -48,7 +75,19 @@ export class Drift {
     return this.lines.length > 0;
   }
 
+  /** Fading over the far half of the trip: arriving lines towards home, leaving ones away from where they set off. */
+  private opacity(l: Line): number {
+    const span = Math.max(1, Math.abs(this.total));
+    const away = l.arriving ? Math.abs(l.x) / span : Math.abs(l.x - l.x0) / span;
+    return l.o0 * clamp01(2 - 2 * away);
+  }
+
   update(shift: number, dt: number) {
+    // the camera can carry on past this pan (between the results boards, where only pinned
+    // text moves): the dock's lines stop where the pan ends
+    const t = this.total;
+    shift = t < 0 ? Math.max(t, Math.min(0, shift)) : Math.max(0, Math.min(t, shift));
+    this.shift = shift;
     if (!this.lines.length || dt <= 0) return;
     const keep: Line[] = [];
     for (const l of this.lines) {
@@ -62,14 +101,17 @@ export class Drift {
       }
       const skew = Math.max(-14, Math.min(14, -l.v * 0.006));
       l.el.style.transform = `translateX(${l.x.toFixed(1)}px) skewX(${skew.toFixed(2)}deg)`;
-      const away = Math.abs(l.x) / Math.max(1, Math.abs(this.total)); // 0 at home, 1 a whole pan off
-      l.el.style.opacity = String(Math.max(0, Math.min(1, 2 - 2 * away)));
+      const o = this.opacity(l);
+      l.el.style.opacity = String(o);
       const settled = Math.abs(shift + l.base - l.x) < 0.5 && Math.abs(l.v) < 2;
       const panDone = Math.abs(shift - this.total) < 0.5;
       if (settled && panDone) {
-        l.el.style.transform = l.el.style.opacity = "";
+        // arrived lines are home; gone ones stay gone until their layer is cleared
+        if (l.arriving) l.el.style.transform = l.el.style.opacity = "";
         continue;
       }
+      // a leaving line that has faded out has nothing left to show
+      if (!l.arriving && o <= 0) continue;
       keep.push(l);
     }
     this.lines = keep;

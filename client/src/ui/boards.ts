@@ -63,18 +63,26 @@ export const BOARD_UI: Record<BoardKind, BoardUi> = {
   },
 };
 
-/** The dock for the i-th board: its lines, then ← / → between the boards. */
-export function boardHtml(i: number, report: TypingReport): string {
-  const kind = BOARD_ORDER[i];
-  const dots = BOARD_ORDER.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("");
-  const next = i < BOARD_ORDER.length - 1 ? `<button class="link" id="next-btn">next →</button>` : `<span></span>`;
+/**
+ * Every board's lines, each in a column pinned under its billboard (main.ts keeps the
+ * column's x on the billboard), so they ride the street with the camera and a wide screen
+ * that shows several boards shows all their text.
+ */
+export function boardColumnsHtml(report: TypingReport): string {
+  return BOARD_ORDER.map(
+    (kind, i) => `<div class="anchor board-col" data-anchor="billboard-${i}" data-pin="x">${BOARD_UI[kind].dock(report)}</div>`,
+  ).join("");
+}
+
+/** The way along the boards, at the bottom of the dock: ← back · one dot per board · next →. */
+export function boardNavHtml(): string {
+  const dots = BOARD_ORDER.map(() => `<i></i>`).join("");
   return `
     <div class="dock boards">
-      ${BOARD_UI[kind].dock(report)}
       <div class="board-nav peel">
         <button class="link" id="prev-btn">← back</button>
         <span class="dots">${dots}</span>
-        ${next}
+        <button class="link" id="next-btn">next →</button>
       </div>
     </div>`;
 }
