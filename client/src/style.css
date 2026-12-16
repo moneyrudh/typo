@@ -541,6 +541,28 @@ button.tag:hover {
   }
 }
 
+/* sound on/off: top left on the screens around a run, out of the way during one */
+#sound-btn {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 15;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  display: none;
+}
+#frame.ui-open #sound-btn {
+  display: block;
+}
+
 /* a riso ink wipe between places that are too far apart to pan to */
 #wipe {
   position: absolute;

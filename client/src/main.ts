@@ -1,4 +1,7 @@
 import "./style.css";
+import { audio } from "./audio/audio";
+import { SOUNDS, type SoundId } from "./audio/sounds";
+import { BACKSPACE } from "./game/typing";
 import { generateDailyMap, generatePracticeMap, msUntilNextDay, todayString } from "./content/generator";
 import { CONTAINER_SKINS, SKIN_COUNT } from "./content/skins";
 import { history, historyStats } from "./game/history";
@@ -54,6 +57,7 @@ async function main() {
   const map: DailyMap = generateDailyMap(devDate() ?? loadedOn);
   if (import.meta.env.DEV) devOverrides(map);
   if (import.meta.env.DEV) devHero(map);
+  if (import.meta.env.DEV) devSoundboard();
   applyPaletteToCss(PALETTES[map.biome]);
 
   layout();
@@ -87,6 +91,7 @@ async function main() {
 
   function createSession() {
     let done = 0;
+    let wrongSoFar = 0; // wrong keys in the current word, to tell a new mistake apart
     const s = new Session(runMap, {
       wordStart: (slot) => {
         hud.showWord(slot);
@@ -94,9 +99,20 @@ async function main() {
         // the daily attempt is used up once the first word shows
         if (slot.index === 0) saveDaily(false);
       },
-      typed: (slot, run) => hud.updateTyped(slot, run),
+      typed: (slot, run) => {
+        hud.updateTyped(slot, run);
+        // the key that was just pressed: a tap if right, a thunk if wrong
+        const last = run.log.keys[run.log.keys.length - 1];
+        if (last === BACKSPACE) audio.play("backspace");
+        else audio.play(run.wrongKeys > wrongSoFar ? "keyWrong" : "key", { pitch: 0.95 + Math.random() * 0.1 });
+        wrongSoFar = run.wrongKeys;
+      },
       wordComplete: (slot, run) => {
         hud.wordComplete(slot, run);
+        wrongSoFar = 0;
+        audio.play("stamp");
+        // the ratings each have a sting of the same name (audio/sounds.ts)
+        audio.play(run.rating ?? "phew", { gain: 0.9 });
         hud.setScore(s.score);
         hud.setStreak(s.combo);
         hud.setProgress(++done, runMap.slots.length);
@@ -106,6 +122,8 @@ async function main() {
       },
       wordMissed: (slot) => {
         hud.wordMissed(slot);
+        wrongSoFar = 0;
+        audio.play("miss");
         hud.setStreak(0);
         hud.setProgress(++done, runMap.slots.length);
         status.textContent = MOVE_UI[slot.action]?.missed ?? "too slow!";
@@ -236,6 +254,7 @@ async function main() {
     if (busy) return;
     if (pan) {
       // the new screen comes straight in; the old one rides the pan off on its own layer
+      audio.play("swish");
       const from = scene.cameraX;
       startPan?.();
       drift.begin(from - scene.cameraGoalX);
@@ -350,6 +369,7 @@ async function main() {
     const from = mode === "boards" ? boardIndex : -1;
     if (i === from) return;
     if (from >= 0 && i >= 0) {
+      audio.play("swish");
       boardIndex = i;
       scene.toBillboard(i);
       boardNav();
@@ -431,6 +451,21 @@ async function main() {
     }
   }
 
+  // every button on the screens taps (the keyboard has its own sounds, via the session)
+  frame.addEventListener("click", (e) => {
+    if ((e.target as HTMLElement).closest("#overlay button, #boards button, #sound-btn")) audio.play("tap");
+  });
+  const soundBtn = document.getElementById("sound-btn")!;
+  const showSound = () => {
+    soundBtn.textContent = audio.muted ? "🔇" : "🔊";
+    soundBtn.setAttribute("aria-label", audio.muted ? "sound off" : "sound on");
+  };
+  showSound();
+  soundBtn.addEventListener("click", () => {
+    audio.setMuted(!audio.muted);
+    showSound();
+  });
+
   new Keyboard(document.getElementById("keyboard")!, (key) => {
     if (mode === "menu") {
       if (key !== "backspace") play("daily");
@@ -454,6 +489,7 @@ async function main() {
     placeAnchors();
     drift.update(panFrom - scene.cameraX, realDt);
     hud.frame(session.windowLeft, session.slowness, realDt);
+    audio.setSlowness(mode === "playing" ? session.slowness : 0);
     requestAnimationFrame(frameLoop);
   };
   requestAnimationFrame(frameLoop);
@@ -465,7 +501,7 @@ async function main() {
   if (import.meta.env.DEV) {
     // Debug handle for poking at runs from the console / automated screenshots.
     const start = () => play("daily");
-    Object.assign(window, { __typo: { get session() { return session; }, map, start, play, history, scene } });
+    Object.assign(window, { __typo: { get session() { return session; }, map, start, play, history, scene, audio } });
   }
 }
 
@@ -480,6 +516,24 @@ function devDate(): string | null {
  */
 function devFresh(): boolean {
   return import.meta.env.DEV && new URLSearchParams(location.search).has("fresh");
+}
+
+/**
+ * Dev only: `?sounds` adds a soundboard over the game, one button per sound, to audition
+ * them while tuning audio/sounds.ts (vite reloads it on save).
+ */
+function devSoundboard() {
+  if (!new URLSearchParams(location.search).has("sounds")) return;
+  const board = document.createElement("div");
+  board.style.cssText =
+    "position:fixed;right:8px;top:8px;z-index:99;display:grid;grid-template-columns:repeat(3,auto);gap:4px;padding:8px;background:#fffd;border:2px solid #222;border-radius:8px;font:600 12px system-ui";
+  for (const id of Object.keys(SOUNDS) as SoundId[]) {
+    const b = document.createElement("button");
+    b.textContent = id;
+    b.onclick = () => audio.play(id);
+    board.appendChild(b);
+  }
+  document.body.appendChild(board);
 }
 
 /** Dev only: `?hero=classic|drip` dresses the runner in another style. */

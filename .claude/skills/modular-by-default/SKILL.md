@@ -29,7 +29,8 @@ entry, not editing every place that branches on kinds.
 | Move timing, height change, flags (`fight`, `timing`) | `game/actions.ts` `ACTIONS` | `Action` |
 | Obstacles: which actions clear them, size, levels, how drawn | `game/actions.ts` `OBSTACLES` | `ObstacleKind` |
 | Move animation (tracks, shaping, IK, `hidden`, `holdCamera`) | `render/character/anim.ts` `MOVE_ANIMS` | `Action` |
-| Move effects (beats, trails, impacts) | `render/moveFx.ts` `MOVE_FX` | `Action` |
+| Move effects (beats, trails, impacts, the move's `sound`; beats call `fx.sound`) | `render/moveFx.ts` `MOVE_FX` | `Action` |
+| Sounds (synth recipes; ratings have a sound of the same name) | `audio/sounds.ts` `SOUNDS` | `SoundId` |
 | Move HUD presentation (plate, tag, hints, outcome names) | `ui/moveUi.ts` `MOVE_UI` | `Action` (partial) |
 | Obstacle meshes | `render/obstacles.ts` `BUILDERS` | `ObstacleKind` (partial) |
 | Enemies (look, weapon, trails, choreography) | `render/enemy.ts` `ENEMIES` | `EnemyKind` |
