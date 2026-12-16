@@ -1,5 +1,6 @@
 import "./style.css";
 import { audio } from "./audio/audio";
+import { SOUNDS, type SoundId } from "./audio/sounds";
 import { BACKSPACE } from "./game/typing";
 import { generateDailyMap, generatePracticeMap, msUntilNextDay, todayString } from "./content/generator";
 import { CONTAINER_SKINS, SKIN_COUNT } from "./content/skins";
@@ -56,6 +57,7 @@ async function main() {
   const map: DailyMap = generateDailyMap(devDate() ?? loadedOn);
   if (import.meta.env.DEV) devOverrides(map);
   if (import.meta.env.DEV) devHero(map);
+  if (import.meta.env.DEV) devSoundboard();
   applyPaletteToCss(PALETTES[map.biome]);
 
   layout();
@@ -514,6 +516,24 @@ function devDate(): string | null {
  */
 function devFresh(): boolean {
   return import.meta.env.DEV && new URLSearchParams(location.search).has("fresh");
+}
+
+/**
+ * Dev only: `?sounds` adds a soundboard over the game, one button per sound, to audition
+ * them while tuning audio/sounds.ts (vite reloads it on save).
+ */
+function devSoundboard() {
+  if (!new URLSearchParams(location.search).has("sounds")) return;
+  const board = document.createElement("div");
+  board.style.cssText =
+    "position:fixed;right:8px;top:8px;z-index:99;display:grid;grid-template-columns:repeat(3,auto);gap:4px;padding:8px;background:#fffd;border:2px solid #222;border-radius:8px;font:600 12px system-ui";
+  for (const id of Object.keys(SOUNDS) as SoundId[]) {
+    const b = document.createElement("button");
+    b.textContent = id;
+    b.onclick = () => audio.play(id);
+    board.appendChild(b);
+  }
+  document.body.appendChild(board);
 }
 
 /** Dev only: `?hero=classic|drip` dresses the runner in another style. */

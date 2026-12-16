@@ -93,7 +93,7 @@ enemy should be one entry per registry plus its content, and a missing entry a c
 
 Typecheck isn't enough for a game: look at it.
 - Dev URL params (dev builds only): `?date=YYYY-MM-DD`, `?fresh` (start screen even when today
-  is played; replaying overwrites it), `?hero=classic|drip`, `?skin=…`, plus
+  is played; replaying overwrites it), `?sounds` (a soundboard to audition every sound), `?hero=classic|drip`, `?skin=…`, plus
   the map overrides in `devOverrides` in `main.ts`. `window.__typo` exposes the map, the
   session and the scene in dev, for driving runs from a script.
 - Screenshots: headless Chrome via `puppeteer-core` with

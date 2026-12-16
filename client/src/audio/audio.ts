@@ -19,6 +19,8 @@ export type Voice = {
   ctx: AudioContext;
   /** Where to connect: the master bus, through this sound's own gain. */
   out: AudioNode;
+  /** The shared room: connect a little of a sound here for its tail (see makeRoom). */
+  room: AudioNode;
   /** When the sound starts (ctx time). */
   t: number;
   pitch: number;
@@ -30,6 +32,7 @@ class Audio {
   private master?: GainNode;
   private filter?: BiquadFilterNode;
   private noise?: AudioBuffer;
+  private room?: AudioNode;
   private music?: AudioBufferSourceNode;
   private musicBuffer?: AudioBuffer;
   private slowness = 0;
@@ -68,19 +71,23 @@ class Audio {
     this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.room = makeRoom(ctx, this.filter);
     if (this.musicBuffer) this.startMusic();
   }
 
   /** Play a sound now. Silent (and free) until the first gesture, or when muted. */
   play(id: SoundId, opts: SoundOpts = {}) {
-    const { ctx, filter, noise } = this;
-    if (!ctx || !filter || !noise || this.muted || ctx.state !== "running") return;
+    const { ctx, filter, noise, room } = this;
+    if (!ctx || !filter || !noise || !room || this.muted || ctx.state !== "running") return;
     const out = ctx.createGain();
     out.gain.value = opts.gain ?? 1;
     out.connect(filter);
-    SOUNDS[id]({ ctx, out, t: ctx.currentTime + 0.005, pitch: opts.pitch ?? 1, noise });
-    // drop the per-sound gain once it's surely done
-    setTimeout(() => out.disconnect(), 3000);
+    const send = ctx.createGain();
+    send.gain.value = opts.gain ?? 1;
+    send.connect(room);
+    SOUNDS[id]({ ctx, out, room: send, t: ctx.currentTime + 0.005, pitch: opts.pitch ?? 1, noise });
+    // drop the per-sound gains once they're surely done
+    setTimeout(() => (out.disconnect(), send.disconnect()), 4000);
   }
 
   /** 0 at normal speed, 1 at the deepest slow-mo: muffles the mix and slows the music. */
@@ -121,6 +128,30 @@ class Audio {
     src.start();
     this.music = src;
   }
+}
+
+/**
+ * A small, soft room: a convolution with a generated impulse (decaying, darkened noise),
+ * so tones get a short airy tail instead of stopping dead. Returns its input.
+ */
+function makeRoom(ctx: AudioContext, into: AudioNode): AudioNode {
+  const len = Math.round(ctx.sampleRate * 1.4);
+  const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      // one-pole low-pass on the noise: a warm tail, not a hissy one
+      lp += 0.25 * (Math.random() * 2 - 1 - lp);
+      d[i] = lp * Math.exp((-4.5 * i) / len);
+    }
+  }
+  const conv = ctx.createConvolver();
+  conv.buffer = ir;
+  const wet = ctx.createGain();
+  wet.gain.value = 0.6;
+  conv.connect(wet).connect(into);
+  return conv;
 }
 
 function readMuted(): boolean {

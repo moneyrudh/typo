@@ -1,8 +1,9 @@
 import type { Voice } from "./audio";
 
-// The sound registry: one recipe per sound, synthesised from oscillators and noise. They're
-// short and a little lo-fi, like the riso print: paper taps for keys, inky thuds for
-// landings, a ringing metal clang for the parry. Pitch and gain are set per play (audio.ts).
+// The sound registry: one recipe per sound, synthesised from sine tones and filtered noise.
+// The aim is crisp and quiet, like a well-made hand-drawn game: soft rounded attacks, no
+// buzzy waveforms, short bodies, and a little of the shared room (audio.ts) for an airy tail
+// on the tonal sounds. Pitch and gain are set per play.
 
 export type SoundId =
   | "key"
@@ -32,122 +33,147 @@ type Recipe = (v: Voice) => void;
 
 // ---------- building blocks ----------
 
-/** An attack-decay envelope on a gain node: up to `peak` in `a`, down to silence by `a + d`. */
-function env(v: Voice, peak: number, a: number, d: number, at = 0): GainNode {
+type Shape = {
+  /** Peak level, seconds to reach it, seconds to die away. */
+  peak: number;
+  a: number;
+  d: number;
+  /** Start this long after the sound does. */
+  at?: number;
+  /** How much goes to the room (0 = dry). */
+  wet?: number;
+};
+
+/** An envelope: up to `peak` in `a`, an exponential fall to silence by `a + d`. */
+function env(v: Voice, { peak, a, d, at = 0, wet = 0 }: Shape): GainNode {
   const g = v.ctx.createGain();
   const t = v.t + at;
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(peak, t + a);
   g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
   g.connect(v.out);
+  if (wet > 0) {
+    const send = v.ctx.createGain();
+    send.gain.value = wet;
+    g.connect(send).connect(v.room);
+  }
   return g;
 }
 
-/** A tone gliding from `f0` to `f1` Hz over `dur`, through an envelope. */
-function tone(v: Voice, type: OscillatorType, f0: number, f1: number, peak: number, a: number, d: number, at = 0) {
+/** A pure tone gliding from `f0` to `f1` Hz. */
+function tone(v: Voice, f0: number, f1: number, shape: Shape, type: OscillatorType = "sine") {
   const o = v.ctx.createOscillator();
   o.type = type;
-  const t = v.t + at;
+  const t = v.t + (shape.at ?? 0);
+  const end = t + shape.a + shape.d;
   o.frequency.setValueAtTime(f0 * v.pitch, t);
-  o.frequency.exponentialRampToValueAtTime(Math.max(1, f1 * v.pitch), t + a + d);
-  o.connect(env(v, peak, a, d, at));
+  o.frequency.exponentialRampToValueAtTime(Math.max(1, f1 * v.pitch), end);
+  o.connect(env(v, shape));
   o.start(t);
-  o.stop(t + a + d + 0.02);
+  o.stop(end + 0.02);
 }
 
-/** A burst of filtered noise; the filter's centre glides from `f0` to `f1`. */
-function noise(v: Voice, type: BiquadFilterType, f0: number, f1: number, q: number, peak: number, a: number, d: number, at = 0) {
+/** Filtered noise; the filter glides from `f0` to `f1` Hz. */
+function noise(v: Voice, type: BiquadFilterType, f0: number, f1: number, q: number, shape: Shape) {
   const src = v.ctx.createBufferSource();
   src.buffer = v.noise;
   const f = v.ctx.createBiquadFilter();
   f.type = type;
   f.Q.value = q;
-  const t = v.t + at;
+  const t = v.t + (shape.at ?? 0);
+  const end = t + shape.a + shape.d;
   f.frequency.setValueAtTime(f0 * v.pitch, t);
-  f.frequency.exponentialRampToValueAtTime(Math.max(20, f1 * v.pitch), t + a + d);
-  src.connect(f).connect(env(v, peak, a, d, at));
+  f.frequency.exponentialRampToValueAtTime(Math.max(20, f1 * v.pitch), end);
+  src.connect(f).connect(env(v, shape));
   // a random start so repeated sounds don't share the same grain
   src.start(t, Math.random() * 0.5);
-  src.stop(t + a + d + 0.02);
+  src.stop(end + 0.02);
 }
 
-/** A few notes in a row (Hz), each `step` apart. */
-function arp(v: Voice, type: OscillatorType, notes: number[], step: number, peak: number, d: number) {
-  notes.forEach((n, i) => tone(v, type, n, n, peak, 0.005, d, i * step));
+/**
+ * A soft bell: a sine with two quiet overtones that die faster than it does, into the room.
+ * The overtones are slightly inharmonic, which is what makes it read as struck, not beeped.
+ */
+function bell(v: Voice, f: number, peak: number, d: number, at = 0, wet = 0.35) {
+  tone(v, f, f, { peak, a: 0.004, d, at, wet });
+  tone(v, f * 2.01, f * 2.01, { peak: peak * 0.28, a: 0.003, d: d * 0.45, at, wet });
+  tone(v, f * 3.02, f * 3.02, { peak: peak * 0.1, a: 0.002, d: d * 0.25, at, wet });
 }
 
-// note frequencies used by the stings
-const C5 = 523.25, E5 = 659.25, G5 = 783.99, C6 = 1046.5, D5 = 587.33, A4 = 440, F4 = 349.23, E4 = 329.63, C4 = 261.63;
+// notes (Hz)
+const C4 = 261.63, E4 = 329.63, A4 = 440, C5 = 523.25, E5 = 659.25, G5 = 783.99, A5 = 880, C6 = 1046.5;
 
 // ---------- the sounds ----------
 
 export const SOUNDS: Record<SoundId, Recipe> = {
-  // typing: a papery tap, a dull wrong-key thunk, a soft backspace tick
+  // typing: a small woody tock per key, a soft low knock for a wrong one, a tiny tick back
   key: (v) => {
-    noise(v, "bandpass", 3200, 2200, 1.2, 0.35, 0.002, 0.035);
-    tone(v, "triangle", 1800, 900, 0.08, 0.002, 0.03);
+    tone(v, 1500, 1150, { peak: 0.09, a: 0.002, d: 0.035 });
+    noise(v, "highpass", 5000, 5000, 0.7, { peak: 0.05, a: 0.001, d: 0.008 });
   },
   keyWrong: (v) => {
-    tone(v, "square", 180, 120, 0.12, 0.003, 0.09);
-    noise(v, "lowpass", 900, 300, 1, 0.2, 0.002, 0.06);
+    tone(v, 330, 240, { peak: 0.16, a: 0.003, d: 0.09 });
+    tone(v, 349, 254, { peak: 0.07, a: 0.003, d: 0.09 });
   },
-  backspace: (v) => noise(v, "highpass", 2500, 4000, 0.8, 0.18, 0.002, 0.03),
+  backspace: (v) => tone(v, 900, 1100, { peak: 0.05, a: 0.002, d: 0.03 }),
 
-  // a word done: a rubber stamp hitting paper
+  // a word done: a soft, round thump with a click on top
   stamp: (v) => {
-    tone(v, "sine", 160, 60, 0.6, 0.003, 0.12);
-    noise(v, "lowpass", 2400, 400, 0.9, 0.45, 0.002, 0.08);
+    tone(v, 150, 70, { peak: 0.32, a: 0.004, d: 0.1 });
+    noise(v, "bandpass", 2400, 1600, 1, { peak: 0.08, a: 0.001, d: 0.02 });
   },
 
-  // ratings: brighter and longer the better it went
-  perfect: (v) => arp(v, "triangle", [C5, E5, G5, C6], 0.055, 0.22, 0.22),
-  great: (v) => arp(v, "triangle", [C5, E5, G5], 0.06, 0.2, 0.2),
-  nice: (v) => arp(v, "triangle", [D5, G5], 0.07, 0.18, 0.18),
-  phew: (v) => arp(v, "sine", [A4, E5], 0.1, 0.16, 0.2),
+  // ratings: small bells, more of them and higher the better it went
+  perfect: (v) => [E5, G5, C6].forEach((n, i) => bell(v, n, 0.11, 0.5, i * 0.06)),
+  great: (v) => [E5, A5].forEach((n, i) => bell(v, n, 0.1, 0.42, i * 0.07)),
+  nice: (v) => bell(v, G5, 0.1, 0.38),
+  phew: (v) => [C5, A4].forEach((n, i) => bell(v, n, 0.08, 0.32, i * 0.09)),
   miss: (v) => {
-    tone(v, "sawtooth", 220, 110, 0.12, 0.01, 0.35);
-    tone(v, "sawtooth", 233, 116, 0.08, 0.01, 0.35);
+    tone(v, E4, C4, { peak: 0.12, a: 0.01, d: 0.4, wet: 0.2 });
+    tone(v, E4 / 2, C4 / 2, { peak: 0.08, a: 0.01, d: 0.4 });
   },
 
-  // the body: footsteps, take-off, landing, sliding
-  step: (v) => noise(v, "lowpass", 700, 200, 1, 0.28, 0.003, 0.05),
-  whoosh: (v) => noise(v, "bandpass", 500, 1800, 1.2, 1.4, 0.06, 0.16),
+  // the body: footsteps (as they were), a light breath of air on take-off, soft landings
+  step: (v) => noise(v, "lowpass", 700, 200, 1, { peak: 0.28, a: 0.003, d: 0.05 }),
+  whoosh: (v) => noise(v, "lowpass", 600, 2200, 0.5, { peak: 0.45, a: 0.05, d: 0.14 }),
   land: (v) => {
-    tone(v, "sine", 120, 50, 0.5, 0.003, 0.14);
-    noise(v, "lowpass", 900, 200, 1, 0.4, 0.002, 0.1);
+    tone(v, 95, 55, { peak: 0.36, a: 0.004, d: 0.1 });
+    noise(v, "lowpass", 500, 150, 0.7, { peak: 0.22, a: 0.002, d: 0.07 });
   },
-  scrape: (v) => noise(v, "bandpass", 1800, 900, 0.7, 0.25, 0.03, 0.4),
+  scrape: (v) => noise(v, "bandpass", 1400, 700, 0.6, { peak: 0.28, a: 0.04, d: 0.32 }),
   crash: (v) => {
-    tone(v, "sine", 140, 40, 0.6, 0.003, 0.25);
-    noise(v, "lowpass", 2000, 150, 0.8, 0.55, 0.003, 0.3);
-    noise(v, "bandpass", 3000, 1200, 2, 0.15, 0.02, 0.2, 0.05);
+    tone(v, 110, 45, { peak: 0.45, a: 0.004, d: 0.2 });
+    noise(v, "lowpass", 1400, 120, 0.7, { peak: 0.35, a: 0.003, d: 0.22 });
   },
 
-  // the fights: a ringing clang for a deflect (the signature), a shorter clank for a block
+  // the fights: a clear ringing clang for a deflect (the signature), a short clink for a block
   clang: (v) => {
-    for (const [f, g] of [[1220, 0.2], [1870, 0.13], [2960, 0.09], [4410, 0.05]] as const) tone(v, "sine", f, f * 0.995, g, 0.002, 1.1);
-    noise(v, "highpass", 4000, 6000, 0.7, 0.35, 0.001, 0.05);
+    for (const [f, g, d] of [[1180, 0.13, 1.3], [1830, 0.08, 0.9], [2710, 0.05, 0.6], [3970, 0.03, 0.4]] as const) {
+      tone(v, f, f * 0.998, { peak: g, a: 0.002, d, wet: 0.5 });
+    }
+    noise(v, "highpass", 6000, 6000, 0.7, { peak: 0.12, a: 0.001, d: 0.025 });
   },
   clank: (v) => {
-    for (const [f, g] of [[900, 0.16], [1400, 0.1]] as const) tone(v, "square", f, f * 0.98, g, 0.002, 0.18);
-    noise(v, "bandpass", 2500, 1500, 1.5, 0.25, 0.001, 0.06);
+    for (const [f, g] of [[1250, 0.09], [1960, 0.05]] as const) tone(v, f, f, { peak: g, a: 0.002, d: 0.22, wet: 0.3 });
+    noise(v, "bandpass", 3000, 3000, 1, { peak: 0.08, a: 0.001, d: 0.02 });
   },
-  blink: (v) => noise(v, "bandpass", 3000, 600, 2, 0.3, 0.01, 0.15),
+  blink: (v) => noise(v, "lowpass", 3000, 400, 0.5, { peak: 0.2, a: 0.01, d: 0.12 }),
   shing: (v) => {
-    noise(v, "highpass", 5000, 9000, 1, 0.3, 0.005, 0.25);
-    tone(v, "sine", 2600, 3400, 0.08, 0.005, 0.4);
+    noise(v, "highpass", 6000, 9000, 0.5, { peak: 0.12, a: 0.004, d: 0.18 });
+    tone(v, 2900, 3100, { peak: 0.05, a: 0.004, d: 0.4, wet: 0.4 });
   },
   bonk: (v) => {
-    tone(v, "triangle", 420, 180, 0.4, 0.002, 0.16);
-    noise(v, "lowpass", 1200, 300, 1, 0.3, 0.002, 0.08);
+    tone(v, 300, 150, { peak: 0.3, a: 0.003, d: 0.14 });
+    noise(v, "lowpass", 900, 200, 0.7, { peak: 0.18, a: 0.002, d: 0.06 });
   },
 
-  // the screens: a button tap, the camera panning along the street, the score coming up
-  tap: (v) => tone(v, "triangle", 660, 520, 0.14, 0.002, 0.06),
-  swish: (v) => noise(v, "bandpass", 300, 1400, 1, 0.9, 0.12, 0.25),
+  // the screens: a soft tick for a button, a breath of air for a pan, the score's little phrase
+  tap: (v) => tone(v, 1300, 1000, { peak: 0.07, a: 0.002, d: 0.045, wet: 0.15 }),
+  swish: (v) => noise(v, "lowpass", 400, 1600, 0.5, { peak: 0.3, a: 0.12, d: 0.22 }),
   fanfare: (v) => {
-    arp(v, "triangle", [C4, E4, F4, G5 / 2], 0.09, 0.16, 0.18);
-    tone(v, "triangle", C5, C5, 0.18, 0.01, 0.6, 0.38);
-    tone(v, "triangle", E5, E5, 0.12, 0.01, 0.6, 0.38);
+    [C5, E5, G5].forEach((n, i) => bell(v, n, 0.09, 0.4, i * 0.1));
+    bell(v, C6, 0.1, 1.1, 0.32, 0.5);
+    // a quiet low note under the last bell
+    tone(v, C4, C4, { peak: 0.05, a: 0.02, d: 0.9, at: 0.32, wet: 0.3 });
   },
 };
