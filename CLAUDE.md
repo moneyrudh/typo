@@ -25,6 +25,7 @@ npm run build      # typecheck + production build
 | `game/` | Pure game logic, no three.js: `types`, `actions` (ACTIONS/OBSTACLES registries), `session` (the run clock, typing, slow-mo, ratings), `motion` (where the runner is at time t), `terrain`, `history` (localStorage `typo:history`), `typing` (keystroke logs and what they say: speeds, trouble letters, the boards' report). |
 | `content/` | The seeded generator (`generator.ts`), chunks, biomes, word pools (`words.ts`), skins. |
 | `render/` | three.js: `scene.ts` (courses, stages, camera), `world.ts` (the `City`: one per day, built in seeded chunks), `landmarks.ts` (logo, board, signs, doors), `obstacles.ts`, `enemy.ts`, `effects.ts`, `moveFx.ts`, `billboards.ts` (results boards), `riso.ts` (the print-look post pass), `palette.ts`, `character/` (rig, poses, move animations, looks, weapons). |
+| `audio/` | `audio.ts` (the Web Audio engine: unlock on first gesture, mute, slow-mo low-pass, music hook) and `sounds.ts` (`SOUNDS`: every sound synthesised from a recipe, no files). |
 | `ui/` | DOM: HUD, screens (HTML strings), peel/drift animations, ratings, share text. |
 | `main.ts` | Wiring: modes, transitions between screens, the frame loop. |
 
