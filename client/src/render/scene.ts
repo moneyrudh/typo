@@ -57,6 +57,7 @@ import { SkinBook } from "./skins";
 import { PALETTES, type Palette } from "./palette";
 import { RisoRenderer } from "./riso";
 import { City, makeSky } from "./world";
+import { audio } from "../audio/audio";
 
 export type { BoardPaint } from "./landmarks";
 
@@ -362,6 +363,7 @@ export class Scene {
       },
       punch: (n) => (this.punchIn = Math.max(this.punchIn, n)),
       run: (slot) => this.session!.runs[slot.index],
+      sound: (id, opts) => audio.play(id, opts),
     };
   }
 
@@ -468,6 +470,7 @@ export class Scene {
     const o = this.course.obstacles[slot.index];
     if (o && o.debris.length) {
       o.group.visible = false;
+      audio.play("crash");
       this.effects.crash(slot.x, slot.elev, o.debris, slot.elev);
       this.shake = 0.3;
     } else {
@@ -477,6 +480,8 @@ export class Scene {
 
   onAction(slot: Slot) {
     this.effects.dust(RUN_SPEED * slot.t2, slot.elev, 4, 0.8);
+    const sound = MOVE_FX[slot.action].sound;
+    if (sound) audio.play(sound);
   }
 
   // ---------- the frame ----------
@@ -500,7 +505,14 @@ export class Scene {
     let m: Motion | undefined;
     if (running) {
       m = motionAt(session);
+      const before = this.phase;
       this.phase += gameDt * STRIDE_HZ;
+      // a footstep every half stride while running; one thud landing off the seat
+      if (m.kind === "run" && session.gameT > HOP_DUR && Math.floor(this.phase * 2) !== Math.floor(before * 2)) {
+        audio.play("step", { gain: 0.45, pitch: 0.9 + Math.random() * 0.2 });
+      }
+      const landAt = HOP_DUR * 0.84;
+      if (session.gameT >= landAt && session.gameT - gameDt < landAt) audio.play("land", { gain: 0.7 });
       const ev = evaluate(m, this.phase, session.gameT);
       pose = ev.pose;
       x = baseX + pose.x;
@@ -577,7 +589,11 @@ export class Scene {
       return { pose, x: course.stopX, y: pose.y, z: 0, yaw: YAW };
     }
     const f = Math.min(1, (t - hopAt) / HOP_UP_DUR);
-    if (f >= 1) this.stage = { kind: "board" };
+    if (f >= 1) {
+      // seated on the scoreboard: the score's little fanfare
+      this.stage = { kind: "board" };
+      audio.play("fanfare");
+    }
     const seat = course.boardSeat;
     const pose = lerpPose(hopUpPose(f), sitPose(this.clock), smoothstep((f - 0.86) / 0.14));
     const move = smoothstep((f - 0.3) / 0.55);
