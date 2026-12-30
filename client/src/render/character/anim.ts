@@ -307,7 +307,7 @@ type MoveCtx = {
  * `crashExitX` are extra runner-space offsets at the end of the move beyond the track's
  * own last x (for moves animated relative to a wall).
  */
-type MoveAnim = {
+export type MoveAnim = {
   track: Track;
   crash: Track;
   shape?(pose: Pose, p: number, c: MoveCtx, ik: IKSet): void;
@@ -477,7 +477,8 @@ function tumbleOff(pose: Pose, p: number, { dElev }: MoveCtx) {
 }
 
 /** Legs (and the stride's bob) from the run cycle, blended in by `w`. */
-function runLegs(pose: Pose, phase: number, w: number) {
+/** Blend the legs (and bounce) towards the run cycle by `w`, for moves done on the run. */
+export function runLegs(pose: Pose, phase: number, w: number) {
   const run = runPose(phase, 0);
   pose.y += (run.y - 41) * w;
   for (const k of ["nHip", "nKnee", "nAnkle", "fHip", "fKnee", "fAnkle"] as const) pose[k] = lerp(pose[k], run[k], w);
@@ -507,9 +508,13 @@ export type Evaluated = {
   baseElev: number;
 };
 
+/** Which animation a slot's move uses (the hero's fight style can swap some; see fightStyles.ts). */
+export type AnimOf = (slot: Slot) => MoveAnim;
+const defaultAnim: AnimOf = (slot) => MOVE_ANIMS[slot.action];
+
 /** How far the runner trails its timeline position at the end of a move. */
-function exitLag(slot: Slot, crashed: boolean): number {
-  const a = MOVE_ANIMS[slot.action];
+function exitLag(slot: Slot, crashed: boolean, animOf: AnimOf): number {
+  const a = animOf(slot);
   return crashed
     ? a.crash.poses.at(-1)!.x + (a.crashExitX?.(slot) ?? 0)
     : a.track.poses.at(-1)!.x + (a.exitX?.(slot) ?? 0);
@@ -520,16 +525,16 @@ const blendW = (p: number, inn = 0.1, out = 0.14) => smoothstep(p / inn) * (1 - 
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-export function evaluate(m: Motion, phase: number, gameT: number): Evaluated {
+export function evaluate(m: Motion, phase: number, gameT: number, animOf: AnimOf = defaultAnim): Evaluated {
   if (m.kind === "run") {
     const pose = runPose(phase, m.ready);
-    if (m.after) pose.x = exitLag(m.after, m.afterCrash) * Math.exp(-(gameT - m.since) / LAG_DECAY);
+    if (m.after) pose.x = exitLag(m.after, m.afterCrash, animOf) * Math.exp(-(gameT - m.since) / LAG_DECAY);
     return { pose, baseElev: m.elev };
   }
 
   const { slot, p } = m;
   const crashed = m.kind === "crash";
-  const anim = MOVE_ANIMS[slot.action];
+  const anim = animOf(slot);
   let pose = sample(crashed ? anim.crash : anim.track, p);
   const ctx: MoveCtx = {
     slot,
@@ -547,7 +552,7 @@ export function evaluate(m: Motion, phase: number, gameT: number): Evaluated {
   const run = runPose(phase, 0);
   if (p > 0.5) {
     run.y += ctx.dElev;
-    run.x = exitLag(slot, crashed);
+    run.x = exitLag(slot, crashed, animOf);
   }
   pose.pitch = wrapAngle(pose.pitch);
   const w = crashed ? blendW(p, 0.06, 0.12) : blendW(p);

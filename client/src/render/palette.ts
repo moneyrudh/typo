@@ -1,5 +1,6 @@
 import type { Biome, EnemyKind } from "../game/types";
 import type { RigLook } from "./character/looks";
+import type { FightStyle } from "./fightStyles";
 
 // Risograph-style palettes: a paper colour, a dark ink and a couple of spot inks, plus a
 // handful of material tints mixed from them for the 3D scene.
@@ -41,12 +42,14 @@ export type Palette = {
   enemies: Record<EnemyKind, Outfit>;
 };
 
-export type HeroStyle = { look: RigLook; outfit: Outfit };
+/** How the runner looks, and how they fight (see fightStyles.ts). */
+export type HeroStyle = { look: RigLook; outfit: Outfit; fight: FightStyle };
 
 /** Ways the runner can be dressed (a biome picks one; `?hero=` in dev tries the others). */
 export const HERO_STYLES = {
   classic: {
     look: "classic",
+    fight: "blade",
     outfit: {
       jacket: 0x2f3a62,
       trim: 0xf5c518,
@@ -61,6 +64,7 @@ export const HERO_STYLES = {
   /** Streetwear: a pink tee, charcoal joggers, white high-tops with black, a black snapback. */
   drip: {
     look: "drip",
+    fight: "street",
     outfit: {
       jacket: 0xff5a7d, // tee
       trim: 0xf4efe4, // crew neck rib

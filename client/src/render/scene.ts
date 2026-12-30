@@ -15,12 +15,12 @@ import { runnerScreenX, view } from "../layout";
 import { lerp, smoothstep } from "../engine/math";
 import { motionAt, type Motion } from "../game/motion";
 import type { Session } from "../game/session";
-import type { DailyMap, Slot } from "../game/types";
+import type { Action, DailyMap, Slot } from "../game/types";
 import { BOARD_ORDER, type TypingReport } from "../game/typing";
 import { BILLBOARD_Z, makeBillboard, type Billboard } from "./billboards";
 import { ACTIONS, OBSTACLES } from "../game/actions";
-import { evaluate, MOVE_ANIMS, runPose } from "./character/anim";
-import { makeKatana } from "./character/weapons";
+import { evaluate, runPose } from "./character/anim";
+import { FIGHT_STYLES, moveVersion } from "./fightStyles";
 import { lerpPose, lowestSole, type Pose } from "./character/pose";
 import { Rig, YAW } from "./character/rig";
 import {
@@ -50,7 +50,7 @@ import {
   SIGN_PLANK_Y,
   type BoardPaint,
 } from "./landmarks";
-import { MOVE_FX, type FxCtx } from "./moveFx";
+import type { FxCtx } from "./moveFx";
 import { makeTextures, setOutlineFog, type Textures } from "./materials";
 import { makeObstacle, makePlatform, makeStairs, type ObstacleView } from "./obstacles";
 import { SkinBook } from "./skins";
@@ -201,9 +201,10 @@ export class Scene {
   private footPos = new Vector3();
   private fx!: FxCtx;
   private session?: Session;
-  private sword = new Group();
-  private swordOut = false;
-  private swordSlot?: Slot;
+  /** What the runner holds for each fight move (from the hero's fight style), shown in its window. */
+  private weapons = new Map<Action, Object3D>();
+  private weapon?: Object3D; // the one out right now
+  private weaponSlot?: Slot;
   private invert = 0; // real seconds of riso negative left
   private split = 0; // ink misregistration spike, decays
   private punchIn = 0; // camera push-in, decays
@@ -323,7 +324,7 @@ export class Scene {
     this.effects.reset();
     this.fired.clear();
     this.prev = undefined;
-    this.sword.visible = this.swordOut = false;
+    this.hideWeapon();
     this.invert = this.split = this.punchIn = this.shake = 0;
     this.camElev = 0;
     // places DOM labels pin themselves to (see anchorOnScreen)
@@ -346,10 +347,13 @@ export class Scene {
     const { pal } = this;
     this.rig = new Rig(pal);
     this.three.add(this.rig.root);
-    // the runner's blade, which only appears for a fight (see updateSword)
-    this.sword = makeKatana(pal);
-    this.sword.visible = false;
-    this.rig.hold(this.sword);
+    // what the runner fights with, each only out during its move (see updateWeapon)
+    for (const [action, make] of Object.entries(FIGHT_STYLES[pal.hero.fight].weapons)) {
+      const w = make(pal);
+      w.visible = false;
+      this.rig.hold(w);
+      this.weapons.set(action as Action, w);
+    }
     // the look's scarf tails or cape simulate in world space
     for (const a of this.rig.attachments) this.three.add(a.group);
     this.effects = new Effects(pal);
@@ -474,13 +478,13 @@ export class Scene {
       this.effects.crash(slot.x, slot.elev, o.debris, slot.elev);
       this.shake = 0.3;
     } else {
-      MOVE_FX[slot.action].impact?.(this.fx, slot);
+      this.move(slot).fx.impact?.(this.fx, slot);
     }
   }
 
   onAction(slot: Slot) {
     this.effects.dust(RUN_SPEED * slot.t2, slot.elev, 4, 0.8);
-    const sound = MOVE_FX[slot.action].sound;
+    const sound = this.move(slot).fx.sound;
     if (sound) audio.play(sound);
   }
 
@@ -513,7 +517,7 @@ export class Scene {
       }
       const landAt = HOP_DUR * 0.84;
       if (session.gameT >= landAt && session.gameT - gameDt < landAt) audio.play("land", { gain: 0.7 });
-      const ev = evaluate(m, this.phase, session.gameT);
+      const ev = evaluate(m, this.phase, session.gameT, (slot) => this.move(slot).anim);
       pose = ev.pose;
       x = baseX + pose.x;
       // keep feet out of the floor while running
@@ -548,16 +552,16 @@ export class Scene {
     this.rig.apply(pose, px, y, z);
 
     // a move can take the runner out of sight for a moment (the strike's blink)
-    const hidden = m?.kind === "action" ? MOVE_ANIMS[m.slot.action].hidden : undefined;
+    const hidden = m?.kind === "action" ? this.move(m.slot).anim.hidden : undefined;
     const blink = !!hidden && m!.kind === "action" && m!.p > hidden[0] && m!.p < hidden[1];
     this.rig.root.visible = !blink;
     const dt = running ? gameDt : realDt;
     this.rig.updateAttachments(dt, !blink);
     if (running) {
-      this.updateSword(session);
+      this.updateWeapon(session);
       this.moveEffects(m!, x, ground, gameDt);
     } else {
-      this.sword.visible = this.swordOut = false;
+      this.hideWeapon();
     }
 
     this.updateCamera(stage, course, baseX, pose, y, ground, m, realDt, gameDt);
@@ -609,7 +613,7 @@ export class Scene {
   /** One-shot beats, landing dust and trails for the move underway (course space). */
   private moveEffects(m: Motion, x: number, ground: number, gameDt: number) {
     if (m.kind !== "run") {
-      const mfx = MOVE_FX[m.slot.action];
+      const mfx = this.move(m.slot).fx;
       for (const b of (m.kind === "action" ? mfx.beats : mfx.crashBeats) ?? []) {
         const key = `${m.kind}:${m.slot.index}:${b.p}`;
         if (m.p >= b.p && !this.fired.has(key)) {
@@ -620,7 +624,7 @@ export class Scene {
     }
     // landing dust when a move hands back to running
     if (this.prev && this.prev.kind !== "run" && m.kind === "run") this.effects.dust(x, m.elev, 5, 0.8);
-    const trail = m.kind === "action" ? MOVE_FX[m.slot.action].trail : undefined;
+    const trail = m.kind === "action" ? this.move(m.slot).fx.trail : undefined;
     if (m.kind === "action" && trail && m.p > trail.p0 && m.p < trail.p1) {
       this.trailT += gameDt;
       if (this.trailT > trail.every) {
@@ -664,7 +668,7 @@ export class Scene {
     if (stage.kind === "run") {
       ease = 1 - Math.exp(-6 * Math.max(gameDt, realDt * 0.25));
       // some moves jump the runner ahead (the strike's blink): the camera holds its pace
-      const hold = m?.kind === "action" && MOVE_ANIMS[m.slot.action].holdCamera;
+      const hold = m?.kind === "action" && this.move(m.slot).anim.holdCamera;
       target = hold ? 0 : pose.x;
       // after the hop off the seat, ease from wherever the menu had the camera
       if (this.session!.gameT < HOP_DUR) ease = Math.min(ease, 1 - Math.exp(-3 * realDt));
@@ -700,10 +704,11 @@ export class Scene {
   }
 
   /**
-   * The runner's blade pops into the hand in a flash of ink when a fight word appears (t1)
-   * and dissolves after the move; a missed word makes it fizzle out at t2 instead.
+   * The runner's weapon for a fight move (if the fight style gives one) pops into the hand
+   * in a flash of ink when the word appears (t1) and dissolves after the move; a missed word
+   * makes it fizzle out at t2 instead.
    */
-  private updateSword(session: Session) {
+  private updateWeapon(session: Session) {
     const t = session.gameT;
     const { map, origin } = this.course;
     let out: Slot | undefined;
@@ -712,15 +717,28 @@ export class Scene {
       const missed = session.runs[s.index].state === "missed";
       if (t >= s.t1 && t < (missed ? s.t2 : s.t2 + s.actionDur * 0.9)) out = s;
     }
-    if (!!out !== this.swordOut) {
-      this.swordOut = !!out;
-      const at = this.sword.getWorldPosition(this.anchor);
-      const fizzle = !out && this.swordSlot && session.runs[this.swordSlot.index].state === "missed";
+    const next = out && this.weapons.get(out.action);
+    if (next !== this.weapon) {
+      const shown = this.weapon ?? next!;
+      const at = shown.getWorldPosition(this.anchor);
+      const fizzle = !next && this.weaponSlot && session.runs[this.weaponSlot.index].state === "missed";
       this.effects.ink(at.x - origin, at.y, fizzle ? 10 : 6, fizzle ? 1.3 : 0.8);
       if (fizzle) this.effects.text(at.x - origin + 10, at.y + 50, "FZZT");
+      if (this.weapon) this.weapon.visible = false;
+      this.weapon = next;
     }
-    this.swordSlot = out ?? this.swordSlot;
-    this.sword.visible = this.swordOut && this.rig.root.visible;
+    this.weaponSlot = out ?? this.weaponSlot;
+    if (this.weapon) this.weapon.visible = this.rig.root.visible;
+  }
+
+  private hideWeapon() {
+    if (this.weapon) this.weapon.visible = false;
+    this.weapon = undefined;
+  }
+
+  /** How a slot's move is done by this hero (see fightStyles.ts). */
+  private move(slot: Slot) {
+    return moveVersion(this.pal.hero.fight, slot);
   }
 }
 

@@ -30,6 +30,7 @@ entry, not editing every place that branches on kinds.
 | Obstacles: which actions clear them, size, levels, how drawn | `game/actions.ts` `OBSTACLES` | `ObstacleKind` |
 | Move animation (tracks, shaping, IK, `hidden`, `holdCamera`) | `render/character/anim.ts` `MOVE_ANIMS` | `Action` |
 | Move effects (beats, trails, impacts, the move's `sound`; beats call `fx.sound`) | `render/moveFx.ts` `MOVE_FX` | `Action` |
+| Fight styles: the hero's weapons per fight move, and moves done their own way (several versions, one picked per slot). Look moves up with `moveVersion(style, slot)`, not `MOVE_ANIMS`/`MOVE_FX` directly | `render/fightStyles.ts` `FIGHT_STYLES` | `FightStyle` (a `HeroStyle` field) |
 | Sounds (synth recipes; ratings have a sound of the same name) | `audio/sounds.ts` `SOUNDS` | `SoundId` |
 | Move HUD presentation (plate, tag, hints, outcome names) | `ui/moveUi.ts` `MOVE_UI` | `Action` (partial) |
 | Obstacle meshes | `render/obstacles.ts` `BUILDERS` | `ObstacleKind` (partial) |

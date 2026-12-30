@@ -4,8 +4,11 @@ import type { Action, SlotOutcome } from "../game/types";
 // what the status line says while its word is up, and its own names for outcomes. A move
 // with no entry gets the plain plate, "type it!" and the usual rating labels.
 
-/** A little katana for fight plates (the ⚔ emoji is missing from many fonts). */
+/** A little katana for the parry plate (the ⚔ emoji is missing from many fonts). */
 const BLADE_ICON = `<svg class="blade" viewBox="0 0 44 22" aria-hidden="true"><path d="M2 15 L12 15 L12 11 L2 11 Z" fill="currentColor"/><rect x="12" y="7" width="3" height="12" rx="1" fill="currentColor"/><path d="M15 11.5 L36 9 Q41 9 42 11 L38 14.5 L15 14.5 Z" fill="var(--paper)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
+
+/** An impact burst for the strike plate: a blade or a fist, whichever the hero fights with. */
+const HIT_ICON = `<svg class="blade hit" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 L14.6 7.2 L21 4.5 L17.6 10.4 L23 13.5 L16.8 14.6 L18 21.5 L12.6 17 L8 22.5 L7.6 15.6 L1 15 L6.2 11 L3 5 L9.4 7.4 Z" fill="var(--paper)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
 
 export type MoveUi = {
   /** Extra classes on the word plate (see style.css). */
@@ -30,7 +33,7 @@ export const MOVE_UI: Partial<Record<Action, MoveUi>> = {
   },
   strike: {
     plate: "combat",
-    icon: BLADE_ICON,
+    icon: HIT_ICON,
     hint: { usual: "it's open — strike!" },
   },
 };

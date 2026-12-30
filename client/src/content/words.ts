@@ -45,14 +45,13 @@ export const CORE: Record<Action, string[]> = {
     "flip", "frontflip", "somersault", "tumble", "spin", "whirl", "rotate", "salto", "roll",
     "plunge", "dive",
   ],
-  // Catch the enemy's blade on your own.
-  parry: [
-    "parry", "block", "deflect", "fend", "ward", "repel", "guard", "rebuff", "foil",
-  ],
-  // Cut the enemy down while its guard is open.
+  // Turn a blade aside. Always just "parry": it's a timing move, the word is the signal.
+  parry: ["parry"],
+  // Hit the enemy while its guard is open. No blade words: how the hit lands depends on the
+  // hero's fight style (a punch, a kick, a cut; see render/fightStyles.ts).
   strike: [
-    "strike", "slash", "cut", "cleave", "swipe", "hack", "chop", "slice", "lunge", "thrust",
-    "smite",
+    "strike", "hit", "punch", "smack", "whack", "knock", "thump", "bash", "sock", "slam",
+    "clobber", "wallop", "pummel",
   ],
 };
 
@@ -64,8 +63,7 @@ export const TRICKY: Partial<Record<Action, string[]>> = {
   climb: ["mountaineer", "surmount", "clamber", "scramble", "boulder"],
   leap: ["springboard", "catapult", "skyrocket", "longjump"],
   flip: ["somersault", "frontflip"],
-  parry: ["counterparry", "stonewall", "intercept"],
-  strike: ["vanquish", "obliterate", "crosscut"],
+  strike: ["vanquish", "obliterate", "knockout", "haymaker"],
 };
 
 /** Optional biome-flavoured synonyms (still must match the action). */

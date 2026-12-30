@@ -36,9 +36,9 @@ export function makeKatana(pal: Palette, blade = pal.paper): Group {
 }
 
 /** A baseball bat, held like the katana (same grip, so the same wrist angles aim it). */
-export function makeBat(pal: Palette): Group {
+export function makeBat(pal: Palette, color = pal.wood): Group {
   const g = new Group();
-  const wood = toon(pal.wood);
+  const wood = toon(color);
   const tape = toon(pal.ink);
   const grip = inked(new CylinderGeometry(1.7, 1.7, 12, 10), tape, 0.8, pal.ink);
   grip.rotation.z = -Math.PI / 2;

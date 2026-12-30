@@ -31,7 +31,7 @@ export type FxCtx = {
 /** Fired once when a move / crash passes `p`. `x` is the runner, `y` the ground it lands on. */
 export type Beat = { p: number; fire(fx: FxCtx, s: Slot, x: number, y: number): void };
 
-type MoveFx = {
+export type MoveFx = {
   /** Played as the move sets off (the word is done and the runner commits). */
   sound?: SoundId;
   beats?: Beat[];
