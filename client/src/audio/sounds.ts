@@ -25,6 +25,7 @@ export type SoundId =
   | "blink"
   | "shing"
   | "bonk"
+  | "punch"
   | "tap"
   | "swish"
   | "fanfare";
@@ -165,6 +166,13 @@ export const SOUNDS: Record<SoundId, Recipe> = {
   bonk: (v) => {
     tone(v, 300, 150, { peak: 0.3, a: 0.003, d: 0.14 });
     noise(v, "lowpass", 900, 200, 0.7, { peak: 0.18, a: 0.002, d: 0.06 });
+  },
+
+  // a fist or a foot landing: a tight low thud with a dry snap on top
+  punch: (v) => {
+    tone(v, 140, 60, { peak: 0.4, a: 0.003, d: 0.12 });
+    noise(v, "bandpass", 1800, 900, 0.8, { peak: 0.22, a: 0.001, d: 0.035 });
+    noise(v, "lowpass", 700, 200, 0.7, { peak: 0.18, a: 0.002, d: 0.08, wet: 0.15 });
   },
 
   // the screens: a soft tick for a button, a breath of air for a pan, the score's little phrase

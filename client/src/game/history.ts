@@ -24,8 +24,15 @@ type Store = {
 
 const KEY = "typo:history";
 let memory: Store = { v: 1, days: {}, seenHowTo: false };
+let loaded = false; // storage is parsed once; after that `memory` is the truth
+
+// another tab saved: read it again next time
+if (typeof window !== "undefined") window.addEventListener("storage", (e) => e.key === KEY && (loaded = false));
 
 function read(): Store {
+  // called for every word of a run: don't parse the whole history each time
+  if (loaded) return memory;
+  loaded = true;
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {

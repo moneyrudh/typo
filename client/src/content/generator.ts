@@ -17,7 +17,7 @@ import { CHUNKS, isStairs, LENGTH_BY_DIFFICULTY, wordCount, type Chunk, type Chu
 import { assignSkins } from "./skins";
 import { poolFor, TRICKY } from "./words";
 
-const CONTENT_VERSION = 6;
+const CONTENT_VERSION = 7;
 const FIRST_SLOT_GAME = 1.9; // run-up before the first word (incl. hopping off the logo)
 
 type SlotPlan = { obstacle: ObstacleKind; action: Action; word: string; tricky: boolean; lead: number };
@@ -34,7 +34,6 @@ const FINALE_OBSTACLES: Partial<Record<Action, ChunkSlot>> = {
   climb: { obstacles: ["ledge"] },
   leap: { obstacles: ["gap"] },
   flip: { obstacles: ["acunit", "crate", "barrier"] },
-  parry: { obstacles: ["ninja"] },
   strike: { obstacles: ["brawler"] },
 };
 
